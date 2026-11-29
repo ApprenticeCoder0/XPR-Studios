@@ -1,36 +1,18 @@
 import React from "react";
 import { motion } from "motion/react";
-import { Activity, Users, Server, Clock } from "lucide-react";
+import { Users, Clock, AlertCircle } from "lucide-react";
 
 export function ServerStatus() {
-  const servers = [
+  const experiences = [
     {
-      name: "Nova Roleplay #1",
-      status: "online",
-      players: 45,
-      max: 50,
-      uptime: "99.9%",
+      name: "Attack on Titan: The Last Stand",
+      status: "integration_pending",
+      note: "Awaiting Roblox Open Cloud API",
     },
     {
-      name: "Nova Roleplay #2",
-      status: "online",
-      players: 38,
-      max: 50,
-      uptime: "99.8%",
-    },
-    {
-      name: "Frontier Survive",
-      status: "online",
-      players: 22,
-      max: 30,
-      uptime: "100%",
-    },
-    {
-      name: "Realm of Ashveil",
-      status: "maintenance",
-      players: 0,
-      max: 40,
-      uptime: "N/A",
+      name: "Project Alpha",
+      status: "in_development",
+      note: "In Internal Development",
     },
   ];
 
@@ -44,54 +26,37 @@ export function ServerStatus() {
           className="text-[10px] font-mono text-[#D4AF37] uppercase tracking-[0.4em] mb-8 flex items-center gap-4"
         >
           <span className="w-8 h-[1px] bg-[#D4AF37]/50"></span>
-          Live Network Status
+          Experience Telemetry Status
         </motion.div>
 
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {servers.map((server, i) => (
+        <div className="grid md:grid-cols-2 gap-6">
+          {experiences.map((exp, i) => (
             <motion.div
-              key={server.name}
+              key={exp.name}
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: i * 0.1 }}
-              className="bg-[#111] border border-[#222] p-6 rounded-lg hover:border-[#D4AF37]/30 transition-colors group"
+              className="bg-[#111] border border-[#222] p-6 rounded-lg"
             >
               <div className="flex items-center justify-between mb-4">
-                <h4 className="text-sm font-medium text-white/90">
-                  {server.name}
-                </h4>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`w-2 h-2 rounded-full ${server.status === "online" ? "bg-green-500 animate-pulse shadow-[0_0_8px_#22c55e]" : "bg-yellow-500"}`}
-                  ></span>
-                </div>
+                <h4 className="text-sm font-medium text-white/90">{exp.name}</h4>
+                <span className="w-2 h-2 rounded-full bg-yellow-500"></span>
               </div>
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-white/50">
+              <div className="space-y-3 text-xs text-white/50">
+                <div className="flex items-center justify-between">
                   <span className="flex items-center gap-2">
-                    <Users size={12} /> Players
+                    <Users size={12} /> Active Players
                   </span>
-                  <span>
-                    {server.players} / {server.max}
-                  </span>
+                  <span className="font-mono text-white/60">Telemetry Pending</span>
                 </div>
-
-                {/* Progress bar */}
-                <div className="w-full h-1 bg-[#222] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#D4AF37]/50 to-[#D4AF37]"
-                    style={{ width: `${(server.players / server.max) * 100}%` }}
-                  ></div>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-white/50 pt-2 border-t border-[#222]">
+                <div className="flex items-center justify-between pt-2 border-t border-[#222]">
                   <span className="flex items-center gap-2">
-                    <Clock size={12} /> Uptime
+                    <Clock size={12} /> Status
                   </span>
-                  <span className="text-[#D4AF37] font-mono">
-                    {server.uptime}
+                  <span className="text-yellow-400 font-mono flex items-center gap-1.5">
+                    <AlertCircle size={12} /> {exp.note}
                   </span>
                 </div>
               </div>

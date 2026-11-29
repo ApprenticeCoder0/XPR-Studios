@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>XPR Studio | Redirecting...</title>
+    <script>
+      // Preserve GitHub Pages project subpath on unknown routes without crashing
+      (function () {
+        var pathSegmentsToKeep = 1;
+        var l = window.location;
+        var base = l.pathname.split("/").slice(0, 1 + pathSegmentsToKeep).join("/");
+        l.replace(l.protocol + "//" + l.hostname + (l.port ? ":" + l.port : "") + base + "/");
+      })();
+    </script>
+  </head>
+  <body style="background:#0C0C0C;color:#E5E5E5;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
+    <p>Redirecting to XPR Studio...</p>
+  </body>
+</html>

@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, Image as ImageIcon, Check } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
+import { sanitizeExternalUrl } from "../utils/security";
 
 interface AvatarModalProps {
   isOpen: boolean;
@@ -42,16 +43,26 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
   const [avatarUrl, setAvatarUrl] = useState(user?.profilePicture || "");
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setAvatarUrl(user?.profilePicture || "");
+    }
+  }, [isOpen, user?.profilePicture]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!avatarUrl.trim()) return;
+    const cleanUrl = sanitizeExternalUrl(avatarUrl);
+    if (!cleanUrl) {
+      addToast("Please enter a valid https:// or http:// image URL.", "error");
+      return;
+    }
     setSubmitting(true);
     try {
-      await updateProfilePicture(avatarUrl.trim());
+      await updateProfilePicture(cleanUrl);
       addToast("Profile avatar updated successfully.", "success");
       onClose();
-    } catch {
-      addToast("Failed to update avatar.", "error");
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : "Failed to update avatar.", "error");
     } finally {
       setSubmitting(false);
     }

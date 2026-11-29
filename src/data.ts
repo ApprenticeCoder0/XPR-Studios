@@ -1,3 +1,5 @@
+import { STUDIO_MEDIA } from "./assets/media";
+
 export const CMS_DATA = {
   socials: {
     discord: "https://discord.gg/v8FycHgHP"
@@ -7,9 +9,9 @@ export const CMS_DATA = {
     subtitle: "Welcome to the ultimate Attack on Titan roleplay environment. Create your own story, fight for humanity, and shape the world.",
   },
   stats: [
-    { num: "500+", label: "Discord Members" },
+    { num: "AoT", label: "Flagship Experience" },
     { num: "1", label: "Active Project" },
-    { num: "24/7", label: "Active RP" },
+    { num: "RP", label: "Serious Roleplay" },
     { num: "N:H", label: "Staff Team" },
   ],
   about: {
@@ -43,18 +45,26 @@ export const CMS_DATA = {
   },
   experiences: [
     {
+      id: "aot-last-stand",
       title: "Attack on Titan: The Last Stand",
       desc: "An immersive open-world roleplay set within the Walls. Join a regiment, survive titan attacks, uncover mysteries, and forge your own path.",
       tags: ["Anime RP", "Action", "Active"],
       icon: "⚔️",
+      image: STUDIO_MEDIA.shiganshinaOutpost,
+      status: "Live Production",
+      meta: "Permadeath Canon • Regiment Progression",
       bg: "bg-[#0a0a0a]",
       grad: "from-[#D4AF37] to-[#8a7224]",
     },
     {
+      id: "project-alpha",
       title: "Project Alpha (In Dev)",
       desc: "Our next upcoming project focusing on a completely different genre. Stay tuned for announcements in our Discord.",
       tags: ["Upcoming", "Secret", "In Dev"],
       icon: "🤫",
+      image: STUDIO_MEDIA.expeditionForest,
+      status: "In Development",
+      meta: "Internal Prototyping • Discord Announcements",
       bg: "bg-[#111]",
       grad: "from-[#444] to-[#222]",
     },

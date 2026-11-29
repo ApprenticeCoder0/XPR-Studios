@@ -6,17 +6,20 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { ServerProvider } from "./contexts/ServerContext";
 import { ToastProvider } from "./contexts/ToastContext";
 import { AchievementProvider } from "./contexts/AchievementContext";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ToastProvider>
-      <AchievementProvider>
-      <AuthProvider>
-      <ServerProvider>
-        <App />
-      </ServerProvider>
-    </AuthProvider>
-      </AchievementProvider>
-    </ToastProvider>
-  </StrictMode>,
+    <ErrorBoundary>
+      <ToastProvider>
+        <AchievementProvider>
+          <AuthProvider>
+            <ServerProvider>
+              <App />
+            </ServerProvider>
+          </AuthProvider>
+        </AchievementProvider>
+      </ToastProvider>
+    </ErrorBoundary>
+  </StrictMode>
 );

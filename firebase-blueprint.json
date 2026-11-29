@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe XPR Studio member profile without PII.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "profilePicture": { "type": "string", "maxLength": 2048 },
+        "themeColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "activityStatus": { "type": "boolean" },
+        "privacy": { "type": "object" },
+        "portfolio": { "type": "array" },
+        "socials": { "type": "array" },
+        "badges": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII record for account owner and admins only.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "lgpdConsent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Server/admin-controlled RBAC clearance record (levels 1 to 6).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "integer" },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Root administrator registry managed solely via Firebase Console or Admin SDK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Support, ban appeal, permadeath, or player report ticket.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": {
+          "type": "string",
+          "enum": ["Report a user", "Appeal your ban", "Permadeath", "General support"],
+          "maxLength": 40
+        },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "situation": {
+          "type": "string",
+          "enum": ["Not visualized", "Visualized", "Pending", "Communication Phase", "Staff Discussion", "Resolved"],
+          "maxLength": 32
+        },
+        "grade": {
+          "type": "string",
+          "enum": ["Not Very Important", "Normal", "Potentially Important", "Urgent"],
+          "maxLength": 32
+        },
+        "time": {
+          "type": "string",
+          "enum": ["Very Early", "Normal Time", "Too Late"],
+          "maxLength": 24
+        },
+        "staffResponse": { "type": "string", "maxLength": 2000 },
+        "assignedStaffId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "authorId", "situation", "grade", "time", "createdAt", "updatedAt"]
+    },
+    "BanRecord": {
+      "title": "BanRecord",
+      "description": "Public moderation transparency record without PII.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "date": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Active", "Permanent", "Appealed", "Lifted"], "maxLength": 24 },
+        "appealable": { "type": "boolean" },
+        "issuedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "reason", "date", "status", "appealable", "issuedBy", "createdAt", "updatedAt"]
+    },
+    "BanAppeal": {
+      "title": "BanAppeal",
+      "description": "Appeal submitted by an authenticated user for an appealable ban.",
+      "type": "object",
+      "properties": {
+        "banId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "statement": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Pending", "Under Review", "Accepted", "Rejected"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["banId", "authorId", "username", "statement", "status", "createdAt", "updatedAt"]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Write-only newsletter opt-in record protected from public enumeration.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Studio runtime configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maxPlayers": { "type": "integer" },
+        "globalMultiplier": { "type": "number" },
+        "serverLocked": { "type": "boolean" },
+        "whitelistEnforced": { "type": "boolean" },
+        "globalChatMute": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only staff and administrative audit trail.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "target": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorName", "action", "target", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe user developer profiles without email PII or self-editable RBAC fields."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-isolated PII documents (email, consent metadata)."
+    },
+    "/roles/{userId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Trusted staff/partnership role records (levels 1-6) writable only by admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Root administrator records managed strictly via Firebase Console or Admin SDK."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Player support tickets with strict author ownership and staff status progression."
+    },
+    "/bans/{banId}": {
+      "schema": { "$ref": "#/entities/BanRecord" },
+      "description": "Public moderation transparency records."
+    },
+    "/ban_appeals/{appealId}": {
+      "schema": { "$ref": "#/entities/BanAppeal" },
+      "description": "Ban appeals linked to existing appealable ban records."
+    },
+    "/newsletter_subscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Newsletter subscription intake; reads disabled for client SDKs."
+    },
+    "/site_config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Global studio flags and gameplay multipliers managed by admins."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit entries created by verified staff/admins."
+    }
+  }
+}

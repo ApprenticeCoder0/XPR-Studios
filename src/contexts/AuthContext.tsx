@@ -1,16 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { User, UserRole } from "../types";
-import { auth, syncUserProfile, db } from "../firebase";
+import { auth, syncUserProfile, updateSafeUserProfile } from "../firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, updateDoc } from "firebase/firestore";
+import { CAN_USE_TEST_TOOLS } from "../config/env";
+import { sanitizeExternalUrl } from "../utils/security";
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (user: User) => void;
+  loginTestUser: (role: UserRole, roleName: string) => void;
   logout: () => Promise<void>;
   updateProfilePicture: (url: string) => Promise<void>;
-  updateProfile: (data: Partial<User>) => Promise<void>;
+  updateProfile: (data: Record<string, unknown>) => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -19,19 +21,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const loadFirebaseUser = async () => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser) {
+      setUser(null);
+      return;
+    }
+    const profile = await syncUserProfile(firebaseUser);
+    setUser(profile);
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        // Derive default role if email matches special keywords
-        let defaultRole = UserRole.USER;
-        if (firebaseUser.email?.toLowerCase().includes("admin")) {
-          defaultRole = UserRole.ADMIN;
-        } else if (firebaseUser.email?.toLowerCase().includes("staff")) {
-          defaultRole = UserRole.STAFF_INITIATE;
-        }
-
         try {
-          const profile = await syncUserProfile(firebaseUser, defaultRole);
+          const profile = await syncUserProfile(firebaseUser);
           setUser(profile);
         } catch (e) {
           console.warn("Failed to load user profile:", e);
@@ -39,12 +43,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             id: firebaseUser.uid,
             name: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "Player",
             email: firebaseUser.email || "",
-            role: defaultRole,
+            emailVerified: firebaseUser.emailVerified,
+            role: UserRole.USER,
             profilePicture: firebaseUser.photoURL || undefined,
           });
         }
       } else {
-        setUser((prev) => (prev?.id.startsWith("mock-") ? prev : null));
+        setUser((prev) => (CAN_USE_TEST_TOOLS && prev?.isTestSession ? prev : null));
       }
       setLoading(false);
     });
@@ -52,8 +57,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => unsubscribe();
   }, []);
 
-  const login = (newUser: User) => {
-    setUser(newUser);
+  const loginTestUser = (role: UserRole, roleName: string) => {
+    if (!CAN_USE_TEST_TOOLS) {
+      throw new Error("Test clearance switching is disabled in production builds.");
+    }
+    setUser({
+      id: `demo-${roleName.toLowerCase()}`,
+      name: `${roleName}_Preview`,
+      email: `${roleName.toLowerCase()}@staging.local`,
+      emailVerified: true,
+      role,
+      isTestSession: true,
+      profilePicture:
+        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
+    });
   };
 
   const logout = async () => {
@@ -65,33 +82,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(null);
   };
 
-  const updateProfilePicture = async (url: string) => {
-    if (user) {
-      setUser({ ...user, profilePicture: url });
-      try {
-        if (!user.id.startsWith("mock-")) {
-          const userRef = doc(db, "users", user.id);
-          await updateDoc(userRef, { profilePicture: url });
-        }
-      } catch (err) {
-        console.warn("Could not save profile picture to Firestore:", err);
-      }
+  const updateProfilePicture = async (rawUrl: string) => {
+    if (!user) return;
+    const cleanUrl = sanitizeExternalUrl(rawUrl);
+    if (!cleanUrl) {
+      throw new Error("Avatar URL must be a valid https:// or http:// link.");
     }
+    if (!user.isTestSession) {
+      await updateSafeUserProfile(user.id, { profilePicture: cleanUrl });
+    }
+    setUser((prev) => (prev ? { ...prev, profilePicture: cleanUrl } : null));
   };
 
-  const updateProfile = async (data: Partial<User>) => {
-    if (user) {
-      const updated = { ...user, ...data };
-      setUser(updated);
-      try {
-        if (!user.id.startsWith("mock-")) {
-          const userRef = doc(db, "users", user.id);
-          await updateDoc(userRef, data);
-        }
-      } catch (err) {
-        console.warn("Could not update profile in Firestore:", err);
-      }
+  const updateProfile = async (data: Record<string, unknown>) => {
+    if (!user) return;
+    let applied = data;
+    if (!user.isTestSession) {
+      applied = await updateSafeUserProfile(user.id, data);
     }
+    setUser((prev) => (prev ? { ...prev, ...applied } : null));
   };
 
   return (
@@ -99,10 +108,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       value={{
         user,
         loading,
-        login,
+        loginTestUser,
         logout,
         updateProfilePicture,
         updateProfile,
+        refreshProfile: loadFirebaseUser,
       }}
     >
       {children}

@@ -28,12 +28,19 @@ export function ConfirmModal({
       setCountdown(countdownSeconds);
       return;
     }
-    
-    if (countdown > 0) {
-      const timer = setTimeout(() => setCountdown(c => c - 1), 1000);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen, countdown, countdownSeconds]);
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, countdownSeconds, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || countdown <= 0) return;
+    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [isOpen, countdown]);
 
   return (
     <AnimatePresence>
@@ -42,55 +49,64 @@ export function ConfirmModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/75"
         >
           <motion.div
-            initial={{ scale: 0.95, y: 20 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-modal-title"
+            initial={{ scale: 0.98, y: 8 }}
             animate={{ scale: 1, y: 0 }}
-            exit={{ scale: 0.95, y: 20 }}
-            className="w-full max-w-md bg-[#0C0C0C] border border-[#222] p-8 relative overflow-hidden"
+            exit={{ scale: 0.98, y: 8 }}
+            className="w-full max-w-md bg-[#141618] border border-[#373B42] rounded p-6 sm:p-7 relative shadow-2xl"
           >
-            {destructive && (
-              <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-red-500 to-transparent opacity-80"></div>
-            )}
-            
             <button
+              type="button"
               onClick={onClose}
-              className="absolute top-4 right-4 text-white/40 hover:text-white transition-colors"
+              aria-label="Close modal"
+              className="absolute top-4 right-4 p-2 text-[#9C9990] hover:text-[#EDEAE2] transition-colors"
             >
               <X size={18} />
             </button>
 
-            <div className="flex items-center gap-4 mb-6">
-              <div className={`w-12 h-12 rounded-full flex items-center justify-center border ${destructive ? 'bg-red-500/10 border-red-500/30 text-red-500' : 'bg-[#D4AF37]/10 border-[#D4AF37]/30 text-[#D4AF37]'}`}>
-                <AlertTriangle size={20} />
+            <div className="flex items-center gap-3.5 mb-4 pr-8">
+              <div
+                className={`w-9 h-9 rounded flex items-center justify-center border shrink-0 ${
+                  destructive
+                    ? "bg-[#C94A4A]/10 border-[#C94A4A]/35 text-[#E06C6C]"
+                    : "bg-[#C4A048]/10 border-[#C4A048]/35 text-[#C4A048]"
+                }`}
+              >
+                <AlertTriangle size={17} />
               </div>
-              <h3 className="text-xl font-serif italic text-white/90">{title}</h3>
+              <h3 id="confirm-modal-title" className="text-xl font-serif font-semibold text-[#EDEAE2]">
+                {title}
+              </h3>
             </div>
 
-            <p className="text-sm text-white/60 mb-8 leading-relaxed">
-              {description}
-            </p>
+            <p className="text-sm text-[#9C9990] mb-6 leading-relaxed">{description}</p>
 
-            <div className="flex gap-4">
+            <div className="flex gap-3">
               <button
+                type="button"
                 onClick={onClose}
-                className="flex-1 py-3 text-[10px] uppercase tracking-widest border border-[#333] hover:bg-white/5 transition-colors rounded"
+                className="flex-1 py-2.5 text-xs font-mono uppercase tracking-[0.14em] border border-[#373B42] text-[#EDEAE2] hover:bg-[#1B1E21] transition-colors rounded"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 disabled={countdown > 0}
                 onClick={() => {
                   onConfirm();
                   onClose();
                 }}
-                className={`flex-1 py-3 text-[10px] uppercase tracking-widest rounded transition-all duration-300 font-bold ${
-                  countdown > 0 
-                    ? 'bg-[#222] text-white/30 cursor-not-allowed' 
-                    : destructive 
-                      ? 'bg-red-500 text-black hover:bg-red-400 shadow-[0_0_15px_rgba(239,68,68,0.4)]'
-                      : 'bg-[#D4AF37] text-black hover:bg-[#c5a230] shadow-[0_0_15px_rgba(212,175,55,0.4)]'
+                className={`flex-1 py-2.5 text-xs font-mono uppercase tracking-[0.14em] rounded transition-colors font-semibold ${
+                  countdown > 0
+                    ? "bg-[#1B1E21] text-[#68665F] border border-[#26292D] cursor-not-allowed tabular-nums"
+                    : destructive
+                      ? "bg-[#C94A4A] text-white hover:bg-[#b53e3e]"
+                      : "bg-[#C4A048] text-[#0D0E10] hover:bg-[#D4B25C]"
                 }`}
               >
                 {countdown > 0 ? `Wait (${countdown}s)` : confirmText}

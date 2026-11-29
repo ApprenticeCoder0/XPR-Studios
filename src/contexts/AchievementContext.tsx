@@ -3,21 +3,19 @@ import { useToast } from "./ToastContext";
 
 export interface Achievement {
   id: string;
-  icon: string;
   name: string;
   desc: string;
+  icon: string;
   unlockedAt?: number;
 }
 
 export const ALL_ACHIEVEMENTS: Achievement[] = [
-  { id: "first_login", icon: "🚀", name: "Pioneer", desc: "Joined the Developer Hub" },
-  { id: "explorer", icon: "🗺️", name: "Explorer", desc: "Navigated through the platform" },
-  { id: "social", icon: "👥", name: "Social Butterfly", desc: "Visited the Community section" },
-  { id: "lore", icon: "📚", name: "Lore Master", desc: "Accessed the Studio Wiki" },
-  { id: "map", icon: "📍", name: "Cartographer", desc: "Opened the interactive Map" },
-  { id: "rules", icon: "⚖️", name: "Law Abiding", desc: "Checked the Bans / Rules section" },
-  { id: "bug_squasher", icon: "🐛", name: "Bug Squasher", desc: "Found 10+ critical bugs" },
-  { id: "builder", icon: "🛠️", name: "Builder", desc: "100+ Studio Commits" },
+  { id: "first_login", name: "Cadet Dossier", desc: "Opened your Personnel Profile page", icon: "🪪" },
+  { id: "explorer", name: "Portal Explorer", desc: "Visited at least five sections of the hub", icon: "🧭" },
+  { id: "social", name: "Regiment Muster", desc: "Checked Community Events & Charter", icon: "⚔️" },
+  { id: "lore", name: "Field Manual", desc: "Consulted the Official Studio Wiki", icon: "📖" },
+  { id: "map", name: "Cartographer", desc: "Inspected the Walls & Sector Atlas", icon: "🗺️" },
+  { id: "rules", name: "Disciplinary Ledger", desc: "Reviewed the Public Ban Database", icon: "⚖️" },
 ];
 
 interface AchievementContextType {
@@ -28,11 +26,15 @@ interface AchievementContextType {
 
 const AchievementContext = createContext<AchievementContextType | undefined>(undefined);
 
+const VALID_IDS = new Set(ALL_ACHIEVEMENTS.map((a) => a.id));
+
 export const AchievementProvider = ({ children }: { children: ReactNode }) => {
   const [unlockedIds, setUnlockedIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem("studio_achievements");
-      return saved ? JSON.parse(saved) : [];
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string" && VALID_IDS.has(id)) : [];
     } catch {
       return [];
     }
@@ -45,40 +47,47 @@ export const AchievementProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     try {
       localStorage.setItem("studio_achievements", JSON.stringify(unlockedIds));
-    } catch {}
+    } catch {
+      // ignore storage quota errors
+    }
   }, [unlockedIds]);
 
-  const unlockAchievement = useCallback((id: string) => {
-    if (unlockedRef.current.has(id)) return;
-    unlockedRef.current.add(id);
+  const unlockAchievement = useCallback(
+    (id: string) => {
+      if (!VALID_IDS.has(id) || unlockedRef.current.has(id)) return;
+      unlockedRef.current.add(id);
 
-    setUnlockedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      setUnlockedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
 
-    const achievement = ALL_ACHIEVEMENTS.find((a) => a.id === id);
-    if (achievement) {
-      // Schedule toast asynchronously outside of render phase
-      setTimeout(() => {
-        addToast(`Achievement Unlocked: ${achievement.name}!`, "success");
-      }, 50);
-    }
-  }, [addToast]);
-
-  const trackNavigation = useCallback((view: string) => {
-    setVisitedViews((prev) => {
-      if (prev.includes(view)) return prev;
-      const next = [...prev, view];
-      if (next.length >= 5) {
-        setTimeout(() => unlockAchievement("explorer"), 50);
+      const achievement = ALL_ACHIEVEMENTS.find((a) => a.id === id);
+      if (achievement) {
+        setTimeout(() => {
+          addToast(`Milestone unlocked: ${achievement.name}`, "success");
+        }, 50);
       }
-      return next;
-    });
+    },
+    [addToast]
+  );
 
-    if (view === "dashboard") setTimeout(() => unlockAchievement("first_login"), 50);
-    if (view === "community") setTimeout(() => unlockAchievement("social"), 50);
-    if (view === "wiki") setTimeout(() => unlockAchievement("lore"), 50);
-    if (view === "map") setTimeout(() => unlockAchievement("map"), 50);
-    if (view === "bans") setTimeout(() => unlockAchievement("rules"), 50);
-  }, [unlockAchievement]);
+  const trackNavigation = useCallback(
+    (view: string) => {
+      setVisitedViews((prev) => {
+        if (prev.includes(view)) return prev;
+        const next = [...prev, view];
+        if (next.length >= 5) {
+          setTimeout(() => unlockAchievement("explorer"), 50);
+        }
+        return next;
+      });
+
+      if (view === "dashboard") setTimeout(() => unlockAchievement("first_login"), 50);
+      if (view === "community") setTimeout(() => unlockAchievement("social"), 50);
+      if (view === "wiki") setTimeout(() => unlockAchievement("lore"), 50);
+      if (view === "map") setTimeout(() => unlockAchievement("map"), 50);
+      if (view === "bans") setTimeout(() => unlockAchievement("rules"), 50);
+    },
+    [unlockAchievement]
+  );
 
   return (
     <AchievementContext.Provider value={{ unlockedIds, unlockAchievement, trackNavigation }}>

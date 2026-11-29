@@ -1,6 +1,4 @@
-import { useServer } from "../contexts/ServerContext";
-import { useToast } from "../contexts/ToastContext";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Search,
@@ -9,39 +7,64 @@ import {
   Clock,
   ArrowRight,
   Settings,
-  Users,
   FileText,
-  Database,
-  Activity,
-  Terminal,
-  ShieldAlert,
   Cpu,
   Map,
-  Server,
-  Play,
-  Square,
-  RefreshCw,
+  Info,
+  AlertTriangle,
 } from "lucide-react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
-import { AnimatedStat } from "./AnimatedStat";
 import { LiveMap } from "./LiveMap";
 import { RoleBadge } from "./RoleBadge";
-import { ConfirmModal } from "./ConfirmModal";
 import { AdvancedFeatures } from "./AdvancedFeatures";
 import { useAuth } from "../contexts/AuthContext";
-import { UserRole, TicketGrade, TicketSituation, TicketTime } from "../types";
+import { useToast } from "../contexts/ToastContext";
+import {
+  fetchTicketById,
+  subscribeToMyTickets,
+  updateTicketStatus,
+  recordAuditLog,
+  subscribeToBans,
+  fetchSiteConfig,
+} from "../firebase";
+import {
+  UserRole,
+  Ticket,
+  TicketGrade,
+  TicketSituation,
+  BanRecord,
+  SiteConfig,
+} from "../types";
+
+interface SessionActionEntry {
+  id: number;
+  time: string;
+  action: string;
+  target: string;
+  actor: string;
+}
 
 export function StaffPanel() {
-  const { user, logout } = useAuth();
+  const { user, logout, isFirebaseBacked } = useAuth();
   const [activeTab, setActiveTab] = useState("tickets");
-  const [selectedTicket, setSelectedTicket] = useState<number | null>(null);
+  const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  const [sessionActions, setSessionActions] = useState<SessionActionEntry[]>([]);
+
+  const addSessionAction = (action: string, target: string) => {
+    setSessionActions((prev) => [
+      {
+        id: Date.now(),
+        time: new Date().toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+        action,
+        target,
+        actor: user?.name || "Staff",
+      },
+      ...prev,
+    ]);
+  };
 
   if (!user || user.role < UserRole.STAFF_INITIATE) {
     return (
@@ -71,28 +94,38 @@ export function StaffPanel() {
           </div>
           <div>
             <h2 className="text-3xl font-serif italic tracking-wide text-white/90">
-              Central Command
+              Staff Operations
             </h2>
             <div className="flex items-center gap-2 mt-1">
-              <span className="w-2 h-2 rounded-full bg-[#D4AF37] animate-pulse"></span>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isFirebaseBacked ? "bg-green-500" : "bg-yellow-500"
+                }`}
+              ></span>
               <p className="text-[10px] text-[#D4AF37] uppercase tracking-widest font-mono">
-                System Online • Level {user.role} Clearance
+                {isFirebaseBacked
+                  ? `Firebase Auth Session • Level ${user.role}`
+                  : `Dev Preview Session • Level ${user.role} (Read/Write Isolated)`}
               </p>
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-3 bg-[#111] border border-[#222] px-4 py-2 rounded-md">
-          <img
-            src={user.profilePicture}
-            alt="Profile"
-            className="w-8 h-8 rounded-full border border-[#333]"
-          />
+          {user.profilePicture ? (
+            <img
+              src={user.profilePicture}
+              alt={user.name}
+              className="w-8 h-8 rounded-full border border-[#333] object-cover"
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-full border border-[#333] bg-[#222] flex items-center justify-center text-xs font-serif italic text-[#D4AF37]">
+              {user.name.charAt(0).toUpperCase()}
+            </div>
+          )}
           <div className="flex flex-col">
             <span className="text-xs font-bold text-white/80">{user.name}</span>
-            <span className="text-[9px] text-[#D4AF37] uppercase tracking-wider">
-              {UserRole[user.role]}
-            </span>
+            <RoleBadge role={user.role} />
           </div>
         </div>
       </div>
@@ -110,13 +143,13 @@ export function StaffPanel() {
                 setSelectedTicket(null);
               }}
               icon={FileText}
-              label="Ticket Center"
+              label="Ticket Lookup"
             />
             <TabButton
               active={activeTab === "action_log"}
               onClick={() => setActiveTab("action_log")}
               icon={Clock}
-              label="Ticket Action Log"
+              label="Session Action Log"
             />
             {user.role >= UserRole.STAFF_INITIATE && (
               <TabButton
@@ -131,7 +164,7 @@ export function StaffPanel() {
                 active={activeTab === "overview"}
                 onClick={() => setActiveTab("overview")}
                 icon={BarChart3}
-                label="Staff Overview"
+                label="Operations Overview"
               />
             )}
             {user.role >= UserRole.STAFF_SENIOR && (
@@ -144,20 +177,22 @@ export function StaffPanel() {
             )}
           </div>
 
-          
-          
           <div className="mt-auto pt-8">
-            <div className="bg-[#111] border border-[#222] p-4 rounded-lg flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded bg-[#222] flex items-center justify-center text-xs font-medium text-white/80">
-                  {user.name.charAt(0)}
+            <div className="bg-[#111] border border-[#222] p-4 rounded-lg flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded bg-[#222] flex items-center justify-center text-xs font-medium text-white/80 shrink-0">
+                  {user.name.charAt(0).toUpperCase()}
                 </div>
-                <div>
-                   <p className="text-xs text-white/90 font-medium">{user.name}</p>
-                   <RoleBadge role={user.role} />
+                <div className="min-w-0">
+                  <p className="text-xs text-white/90 font-medium truncate">{user.name}</p>
+                  <RoleBadge role={user.role} />
                 </div>
               </div>
-              <button onClick={logout} className="text-[9px] uppercase tracking-wider text-red-500 hover:bg-red-500/10 px-3 py-1.5 rounded transition-colors border border-red-500/20" title="Logout">
+              <button
+                onClick={logout}
+                className="text-[9px] uppercase tracking-wider text-red-500 hover:bg-red-500/10 px-2.5 py-1.5 rounded transition-colors border border-red-500/20 shrink-0"
+                title="Logout"
+              >
                 Logout
               </button>
             </div>
@@ -165,7 +200,6 @@ export function StaffPanel() {
         </div>
 
         <div className="lg:col-span-4 bg-[#0a0a0a] border border-[#1a1a1a] p-1 rounded-lg min-h-[600px] shadow-2xl relative overflow-hidden">
-          {/* Subtle grid background */}
           <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:30px_30px] pointer-events-none opacity-20"></div>
 
           <div className="bg-[#0f0f0f] w-full h-full rounded-md p-6 relative z-10 border border-[#222]">
@@ -178,22 +212,22 @@ export function StaffPanel() {
                         key="tickets"
                         selectedTicket={selectedTicket}
                         setSelectedTicket={setSelectedTicket}
+                        onAction={addSessionAction}
                       />
                     );
                   case "action_log":
-                    return <TicketActionLog key="action_log" />;
+                    return (
+                      <TicketActionLog
+                        key="action_log"
+                        entries={sessionActions}
+                      />
+                    );
                   case "overview":
                     return <StaffOverview key="overview" />;
-                  case "content":
-                    return <ContentManager key="content" />;
-                  case "staff_management":
-                    return <StaffManagement key="staff_management" />;
-                  case "system":
-                    return <SystemHealthLog key="system" />;
                   case "live_map":
-                    return <LiveMap userRole={user.role as any} />;
+                    return <LiveMap userRole={user.role} />;
                   case "advanced":
-                    return <AdvancedFeatures userRole={user.role}  />;
+                    return <AdvancedFeatures userRole={user.role} />;
                   default:
                     return null;
                 }
@@ -214,7 +248,7 @@ function TabButton({
 }: {
   active: boolean;
   onClick: () => void;
-  icon: any;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
   label: string;
 }) {
   return (
@@ -245,14 +279,113 @@ function TabButton({
 function TicketCenter({
   selectedTicket,
   setSelectedTicket,
+  onAction,
 }: {
-  selectedTicket: number | null;
-  setSelectedTicket: (id: number | null) => void;
+  selectedTicket: Ticket | null;
+  setSelectedTicket: (ticket: Ticket | null) => void;
+  onAction: (action: string, target: string) => void;
   key?: React.Key;
 }) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterCat, setFilterCat] = useState("All Categories");
+  const { user, isFirebaseBacked } = useAuth();
+  const { addToast } = useToast();
+  const [lookupId, setLookupId] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [myTickets, setMyTickets] = useState<Ticket[]>([]);
+  const [responseText, setResponseText] = useState("");
+  const [nextSituation, setNextSituation] = useState<TicketSituation>(
+    TicketSituation.COMMUNICATION_PHASE
+  );
+  const [nextGrade, setNextGrade] = useState<TicketGrade>(TicketGrade.NORMAL);
+  const [updating, setUpdating] = useState(false);
+
+  useEffect(() => {
+    if (!user || !isFirebaseBacked) {
+      setMyTickets([]);
+      return;
+    }
+    const unsub = subscribeToMyTickets(
+      user.id,
+      (list) => setMyTickets(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [user, isFirebaseBacked]);
+
+  useEffect(() => {
+    if (selectedTicket) {
+      setResponseText(selectedTicket.staffResponse || "");
+      setNextSituation(selectedTicket.situation);
+      setNextGrade(selectedTicket.grade);
+    }
+  }, [selectedTicket]);
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lookupId.trim()) return;
+    if (!isFirebaseBacked) {
+      addToast("Sign in with an authorized Firebase Staff account to fetch tickets.", "error");
+      return;
+    }
+    setSearching(true);
+    try {
+      const found = await fetchTicketById(lookupId);
+      if (!found) {
+        addToast("No ticket document found for that ID.", "error");
+      } else {
+        setSelectedTicket(found);
+      }
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : "Failed to look up ticket (permission or network error).",
+        "error"
+      );
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleUpdateTicket = async () => {
+    if (!selectedTicket || !user) return;
+    if (!isFirebaseBacked) {
+      addToast("Dev Preview mode cannot modify Firestore tickets.", "error");
+      return;
+    }
+    setUpdating(true);
+    try {
+      await updateTicketStatus(selectedTicket.id, {
+        situation: nextSituation,
+        grade: nextGrade,
+        staffResponse: responseText,
+        assignedStaffId: user.id,
+      });
+      await recordAuditLog({
+        actorName: user.name,
+        action: "TICKET_UPDATE",
+        target: selectedTicket.id,
+        details: `Updated status to ${nextSituation} (${nextGrade})`,
+      });
+      const updated = {
+        ...selectedTicket,
+        situation: nextSituation,
+        grade: nextGrade,
+        staffResponse: responseText,
+        assignedStaffId: user.id,
+      };
+      setSelectedTicket(updated);
+      onAction(`Updated Ticket (${nextSituation})`, selectedTicket.id);
+      addToast("Ticket updated in Firestore.", "success");
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : "Permission denied or ticket locked.",
+        "error"
+      );
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   if (selectedTicket) {
+    const isResolved = selectedTicket.situation === TicketSituation.RESOLVED;
     return (
       <motion.div
         initial={{ opacity: 0, x: 20 }}
@@ -263,80 +396,90 @@ function TicketCenter({
           onClick={() => setSelectedTicket(null)}
           className="text-[10px] uppercase tracking-wider text-white/50 hover:text-[#D4AF37] transition-colors flex items-center gap-2 mb-6"
         >
-          <ArrowRight size={12} className="rotate-180" /> Back to Queue
+          <ArrowRight size={12} className="rotate-180" /> Back to Lookup
         </button>
 
-        <div className="flex items-start justify-between mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-6">
           <div>
             <h3 className="text-xl font-serif italic text-white/90">
-              Player RDM at spawn area
+              {selectedTicket.title}
             </h3>
-            <div className="flex items-center gap-3 mt-3">
+            <div className="flex flex-wrap items-center gap-2 mt-3">
               <span className="text-[9px] uppercase tracking-wider bg-[#D4AF37]/10 text-[#D4AF37] px-2 py-1 rounded border border-[#D4AF37]/20">
-                Report User
+                {selectedTicket.category}
               </span>
               <span className="text-[9px] uppercase tracking-wider text-red-400 border border-red-500/30 px-2 py-1 rounded bg-red-500/5">
-                {TicketGrade.URGENT}
+                {selectedTicket.grade}
               </span>
               <span className="text-[9px] uppercase tracking-wider text-blue-400 border border-blue-500/30 px-2 py-1 rounded bg-blue-500/5">
-                {TicketSituation.PENDING}
-              </span>
-              <span className="text-[9px] uppercase tracking-wider text-purple-400 border border-purple-500/30 px-2 py-1 rounded bg-purple-500/5">
-                {TicketTime.NORMAL_TIME}
+                {selectedTicket.situation}
               </span>
             </div>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-[10px] text-white/40 font-mono uppercase">
-              Ticket #{selectedTicket}092
+              ID: {selectedTicket.id}
             </p>
-            <p className="text-[10px] text-white/40 mt-1">
-              By User123 • 2 hours ago
+            <p className="text-[10px] text-white/40 mt-1 font-mono">
+              Author UID: {selectedTicket.authorId}
             </p>
           </div>
         </div>
 
         <div className="bg-[#111] border border-[#222] rounded-md p-4 mb-6">
-          <p className="text-sm text-white/80 leading-relaxed font-light">
-            I was just spawning into the server and this player named
-            "Xxx_Sniper_xxX" immediately shot me before I could even move. I
-            have a clip of this happening. This breaks the spawn killing rules.
+          <p className="text-sm text-white/80 leading-relaxed font-light whitespace-pre-wrap">
+            {selectedTicket.description}
           </p>
         </div>
 
-        <div className="border-t border-[#222] pt-6 mt-auto">
+        <div className="border-t border-[#222] pt-6">
           <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] mb-4 font-mono">
-            Response Protocol
+            Staff Response Protocol
           </h4>
+          {isResolved && user?.role !== UserRole.ADMIN && (
+            <div className="mb-4 bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 text-xs p-3 rounded">
+              This ticket is in terminal Resolved status. Only Root Admin can reopen or modify resolved tickets per Firestore rules.
+            </div>
+          )}
           <textarea
             rows={4}
-            placeholder="Type your official response here..."
-            className="w-full bg-[#111] border border-[#333] focus:border-[#D4AF37] outline-none rounded p-3 text-sm resize-none transition-colors"
+            value={responseText}
+            onChange={(e) => setResponseText(e.target.value)}
+            placeholder="Write an official staff response..."
+            className="w-full bg-[#111] border border-[#333] focus:border-[#D4AF37] outline-none rounded p-3 text-sm resize-none transition-colors text-white"
           ></textarea>
-          <div className="flex items-center justify-between mt-4">
-            <select className="bg-[#111] border border-[#333] text-[10px] uppercase tracking-wider p-2 rounded outline-none focus:border-[#D4AF37] text-white/70">
-              <option>Update Status to: Communication Phase</option>
-              <option>Update Status to: Staff Discussion</option>
-              <option>Update Status to: Resolved</option>
-            </select>
-            <button className="text-[10px] uppercase tracking-[0.2em] px-6 py-2.5 bg-[#D4AF37] text-black font-bold hover:bg-[#c5a230] transition-colors rounded">
-              Submit Response
-            </button>
-          </div>
-          <div className="mt-6 pt-6 border-t border-[#222]">
-            <h4 className="text-[10px] uppercase tracking-widest text-white/50 mb-3 font-mono flex items-center gap-2">
-              <Clock size={12} /> Ticket Logs
-            </h4>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono text-white/40 bg-[#111] p-2 rounded border border-[#222]">
-                <span>[14:32:01] Status updated to: STAFF DISCUSSION</span>
-                <span>Staff_Alpha</span>
-              </div>
-              <div className="flex items-center justify-between text-xs font-mono text-white/40 bg-[#111] p-2 rounded border border-[#222]">
-                <span>[14:15:22] Ticket Claimed</span>
-                <span>Staff_Alpha</span>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 mt-4">
+            <div className="flex flex-wrap gap-3">
+              <select
+                value={nextSituation}
+                onChange={(e) => setNextSituation(e.target.value as TicketSituation)}
+                className="bg-[#111] border border-[#333] text-[10px] uppercase tracking-wider p-2 rounded outline-none focus:border-[#D4AF37] text-white/80"
+              >
+                {Object.values(TicketSituation).map((sit) => (
+                  <option key={sit} value={sit}>
+                    {sit}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={nextGrade}
+                onChange={(e) => setNextGrade(e.target.value as TicketGrade)}
+                className="bg-[#111] border border-[#333] text-[10px] uppercase tracking-wider p-2 rounded outline-none focus:border-[#D4AF37] text-white/80"
+              >
+                {Object.values(TicketGrade).map((gr) => (
+                  <option key={gr} value={gr}>
+                    {gr}
+                  </option>
+                ))}
+              </select>
             </div>
+            <button
+              disabled={updating || (isResolved && user?.role !== UserRole.ADMIN)}
+              onClick={handleUpdateTicket}
+              className="text-[10px] uppercase tracking-[0.2em] px-6 py-2.5 bg-[#D4AF37] text-black font-bold hover:bg-[#c5a230] transition-colors rounded disabled:opacity-40"
+            >
+              {updating ? "Saving..." : "Save Ticket Update"}
+            </button>
           </div>
         </div>
       </motion.div>
@@ -348,698 +491,194 @@ function TicketCenter({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full gap-6"
     >
-      <div className="flex items-center justify-between mb-6">
-        <h3 className="text-lg font-serif italic text-white/90">
-          Active Support Queue
-        </h3>
-        <div className="flex gap-2">
-          <motion.span 
-            animate={{ scale: [1, 1.05, 1], boxShadow: ["0 0 0px rgba(239, 68, 68, 0)", "0 0 10px rgba(239, 68, 68, 0.5)", "0 0 0px rgba(239, 68, 68, 0)"] }}
-            transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-            className="text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-1.5 rounded-full flex items-center gap-2">
-            <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping"></div>
-            12 High Priority
-          </motion.span>
-          <span className="text-[10px] uppercase tracking-wider bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-[#D4AF37] px-3 py-1.5 rounded-full">
-            45 Total Tickets
-          </span>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-serif italic text-white/90">
+            Firestore Ticket Lookup
+          </h3>
+          <p className="text-xs text-white/50 font-mono mt-1">
+            Fetch any ticket directly by Firestore Document ID for official response & triage.
+          </p>
         </div>
       </div>
-      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <div className="p-4 border-b border-[#222] flex gap-4 bg-[#1a1a1a]">
-          <div className="flex-1 relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search active tickets, reports or users..."
-              className="w-full bg-black border border-[#333] rounded-full pl-9 pr-3 py-2 text-xs text-white outline-none focus:border-[#D4AF37] transition-colors"
-            />
-          </div>
-          <select 
-            value={filterCat}
-            onChange={(e) => setFilterCat(e.target.value)}
-            className="bg-black border border-[#333] rounded-full px-4 py-2 text-xs text-white outline-none focus:border-[#D4AF37] transition-colors appearance-none cursor-pointer hover:bg-[#1a1a1a]">
-            <option>All Categories</option>
-            <option>Report Player</option>
-            <option>Bug Report</option>
-            <option>Donation Issue</option>
-          </select>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          {[1, 2, 3, 4, 5].filter(i => {
-            if (filterCat !== "All Categories" && filterCat !== "Report Player") return false;
-            if (searchQuery) return `TKT-${1042 + i}`.toLowerCase().includes(searchQuery.toLowerCase()) || "Player RDM at spawn area".toLowerCase().includes(searchQuery.toLowerCase());
-            return true;
-          }).map((i) => (
-            <motion.div
-              key={i}
-              whileHover={{ scale: 1.01, boxShadow: "0 0 15px rgba(212, 175, 55, 0.2)", borderColor: "rgba(212, 175, 55, 0.4)" }}
-              onClick={() => setSelectedTicket(i)}
-              className="p-4 border-b border-[#222] hover:bg-[#1a1a1a] cursor-pointer transition-all duration-300 flex items-center justify-between group origin-center relative z-10 hover:z-20"
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></div>
-                <div>
-                  <h4 className="text-sm font-medium text-white/80 group-hover:text-[#D4AF37] transition-colors">
-                    Player RDM at spawn area
-                  </h4>
-                  <div className="flex items-center gap-3 mt-1 text-[10px] font-mono text-white/40 uppercase">
-                    <span>#TKT-{1042 + i}</span>
-                    <span>•</span>
-                    <span>Report Player</span>
-                    <span>•</span>
-                    <span>12m ago</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-4">
-                <span className="text-[10px] uppercase tracking-wider bg-white/5 border border-white/10 px-2 py-1 rounded text-white/50">
-                  Awaiting Staff
-                </span>
-                <ArrowRight
-                  size={14}
-                  className="text-white/20 group-hover:text-[#D4AF37] transition-colors"
-                />
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </motion.div>
-  );
-}
 
-function PlayerDatabase() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
-    >
-      <div className="flex items-center justify-between mb-6">
-        <h3 className="text-lg font-serif italic text-white/90">
-          Player Database
-        </h3>
-        <div className="flex gap-2 relative w-64">
-          <input
-            type="text"
-            placeholder="Search by Username or ID..."
-            className="w-full bg-[#111] border border-[#333] rounded px-3 py-2 text-xs outline-none focus:border-[#D4AF37] text-white pl-8"
-          />
+      <form onSubmit={handleLookup} className="flex gap-3">
+        <div className="flex-1 relative">
           <Search
             size={14}
-            className="absolute left-2.5 top-2.5 text-white/40"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40"
           />
+          <input
+            type="text"
+            value={lookupId}
+            onChange={(e) => setLookupId(e.target.value)}
+            placeholder="Enter exact Firestore Ticket ID..."
+            className="w-full bg-black border border-[#333] rounded-md pl-9 pr-3 py-2.5 text-xs text-white outline-none focus:border-[#D4AF37] transition-colors font-mono"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={searching}
+          className="px-5 py-2.5 bg-[#D4AF37] text-black text-[10px] uppercase tracking-widest font-bold rounded-md hover:bg-[#c5a230] transition-colors disabled:opacity-50"
+        >
+          {searching ? "Loading..." : "Lookup Ticket"}
+        </button>
+      </form>
+
+      <div className="bg-[#111] border border-[#222] rounded-md p-4 flex items-start gap-3 text-xs text-white/60 leading-relaxed">
+        <Info size={16} className="text-[#D4AF37] shrink-0 mt-0.5" />
+        <div>
+          <span className="text-white/90 font-medium block mb-1">
+            Collection Listing Isolation Active
+          </span>
+          For data privacy under <code className="text-white/80">firestore.rules</code>, global cross-user <code className="text-white/80">tickets</code> listing requires a dedicated Staff Queue Cloud Function / Admin index. Staff with a valid Firebase role can inspect and update any specific ticket by its exact Ticket ID above.
         </div>
       </div>
 
       <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-[#1a1a1a] border-b border-[#333]">
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Player
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Status
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Playtime
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Warnings
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {[
-              {
-                id: 1042,
-                name: "Xx_Sniper_xX",
-                status: "Online",
-                time: "420 hrs",
-                warns: 2,
-              },
-              {
-                id: 8912,
-                name: "Civilian_Bob",
-                status: "Offline",
-                time: "12 hrs",
-                warns: 0,
-              },
-              {
-                id: 991,
-                name: "Officer_Friendly",
-                status: "Online",
-                time: "890 hrs",
-                warns: 0,
-              },
-              {
-                id: 4432,
-                name: "Griefer2023",
-                status: "Banned",
-                time: "4 hrs",
-                warns: 5,
-              },
-            ].map((p, i) => (
-              <tr
-                key={i}
-                className="border-b border-[#222] hover:bg-[#151515] transition-colors"
+        <div className="p-3 bg-[#1a1a1a] border-b border-[#222] text-[10px] uppercase tracking-widest text-white/50 font-mono">
+          Your Own Submitted Tickets ({myTickets.length})
+        </div>
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          {myTickets.length === 0 ? (
+            <p className="text-xs text-white/40 font-mono p-4 text-center">
+              No personal tickets found for your current Firebase UID.
+            </p>
+          ) : (
+            myTickets.map((t) => (
+              <div
+                key={t.id}
+                onClick={() => setSelectedTicket(t)}
+                className="p-3 border border-[#222] bg-black/50 hover:border-[#D4AF37]/50 rounded cursor-pointer flex items-center justify-between transition-colors"
               >
-                <td className="p-4">
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium">{p.name}</span>
-                    <span className="text-[9px] text-white/40 font-mono">
-                      ID: #{p.id}
-                    </span>
-                  </div>
-                </td>
-                <td className="p-4">
-                  <span
-                    className={`text-[10px] uppercase tracking-wider px-2 py-1 rounded ${p.status === "Online" ? "bg-green-500/10 text-green-400 border border-green-500/30" : p.status === "Banned" ? "bg-red-500/10 text-red-400 border border-red-500/30" : "bg-white/5 text-white/40 border border-white/10"}`}
-                  >
-                    {p.status}
+                <div>
+                  <h4 className="text-sm font-medium text-white/85">{t.title}</h4>
+                  <span className="text-[10px] font-mono text-white/40">
+                    {t.id} • {t.category}
                   </span>
-                </td>
-                <td className="p-4 text-xs text-white/70">{p.time}</td>
-                <td className="p-4">
-                  <span
-                    className={`text-xs ${p.warns > 0 ? "text-red-400" : "text-white/40"}`}
-                  >
-                    {p.warns}
-                  </span>
-                </td>
-                <td className="p-4">
-                  <button className="text-[10px] text-[#D4AF37] hover:underline mr-3">
-                    View Profile
-                  </button>
-                  <button className="text-[10px] text-white/40 hover:text-white transition-colors">
-                    Logs
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+                <span className="text-[10px] uppercase tracking-wider px-2 py-1 rounded bg-white/5 border border-white/10 text-white/60">
+                  {t.situation}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </motion.div>
   );
 }
 
 function StaffOverview() {
-  const { addToast } = useToast();
-  const { serverState, setServerState } = useServer();
-  const data = [
-    { name: "Mon", tickets: 24 },
-    { name: "Tue", tickets: 18 },
-    { name: "Wed", tickets: 35 },
-    { name: "Thu", tickets: 28 },
-    { name: "Fri", tickets: 42 },
-    { name: "Sat", tickets: 65 },
-    { name: "Sun", tickets: 55 },
-  ];
+  const [bans, setBans] = useState<BanRecord[]>([]);
+  const [siteConfig, setSiteConfig] = useState<SiteConfig | null>(null);
 
-  const updateServerState = (key: keyof typeof serverState) => {
-    setServerState(prev => { const val = !prev[key]; addToast(`${String(key)} is now ${val ? "ON" : "OFF"}`, "info"); return { ...prev, [key]: val }; });
-  };
+  useEffect(() => {
+    const unsub = subscribeToBans(
+      (list) => setBans(list),
+      () => {}
+    );
+    void fetchSiteConfig().then((cfg) => setSiteConfig(cfg));
+    return () => unsub();
+  }, []);
+
+  const activeBansCount = bans.filter(
+    (b) => b.status === "Active" || b.status === "Permanent"
+  ).length;
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full overflow-y-auto custom-scrollbar pr-2"
+      className="flex flex-col h-full gap-6"
     >
-      <div className="flex items-center justify-between mb-6">
+      <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Staff Performance Overview
+          Operations Overview
         </h3>
-        <div className="flex gap-2">
-          <span className="text-[10px] uppercase tracking-wider bg-[#D4AF37]/10 text-[#D4AF37] px-3 py-1.5 rounded border border-[#D4AF37]/30">
-            Last 7 Days
+        <p className="text-xs text-white/50 font-mono mt-1">
+          Live counts read from public Firestore collections.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
+          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
+            Active / Permanent Bans
+          </p>
+          <p className="text-2xl font-serif italic text-red-400">{activeBansCount}</p>
+        </div>
+        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
+          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
+            Maintenance Mode
+          </p>
+          <p className="text-xl font-serif italic text-[#D4AF37]">
+            {siteConfig ? (siteConfig.maintenanceMode ? "Enabled" : "Disabled") : "Not Configured"}
+          </p>
+        </div>
+        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
+          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
+            Whitelist Enforcement
+          </p>
+          <p className="text-xl font-serif italic text-white/90">
+            {siteConfig ? (siteConfig.whitelistEnforced ? "Active" : "Open") : "Not Configured"}
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-[#111] border border-[#222] rounded-md p-5 flex items-start gap-3 text-xs text-white/60 leading-relaxed">
+        <AlertTriangle size={16} className="text-yellow-400 shrink-0 mt-0.5" />
+        <div>
+          <span className="text-white/90 font-medium block mb-1">
+            Cross-Server Telemetry & Historical Ticket Metrics Pending
           </span>
-        </div>
-      </div>
-      
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <div className="flex justify-between items-center mb-3">
-             <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono">Server Lock</p>
-             <button 
-                onClick={() => updateServerState('serverLocked')}
-                className={`w-10 h-5 rounded-full transition-colors relative ${serverState.serverLocked ? 'bg-red-500' : 'bg-[#333]'}`}
-              >
-                <div className={`w-3 h-3 rounded-full bg-white absolute top-1 transition-all ${serverState.serverLocked ? 'left-6' : 'left-1'}`}></div>
-              </button>
-          </div>
-          <p className="text-[10px] text-white/40">Prevents players from joining.</p>
-        </div>
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <div className="flex justify-between items-center mb-3">
-             <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono">Whitelist</p>
-             <button 
-                onClick={() => updateServerState('whitelistEnforced')}
-                className={`w-10 h-5 rounded-full transition-colors relative ${serverState.whitelistEnforced ? 'bg-[#D4AF37]' : 'bg-[#333]'}`}
-              >
-                <div className={`w-3 h-3 rounded-full bg-white absolute top-1 transition-all ${serverState.whitelistEnforced ? 'left-6' : 'left-1'}`}></div>
-              </button>
-          </div>
-          <p className="text-[10px] text-white/40">Only allow whitelisted users.</p>
-        </div>
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <div className="flex justify-between items-center mb-3">
-             <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono">Global Mute</p>
-             <button 
-                onClick={() => updateServerState('globalChatMute')}
-                className={`w-10 h-5 rounded-full transition-colors relative ${serverState.globalChatMute ? 'bg-orange-500' : 'bg-[#333]'}`}
-              >
-                <div className={`w-3 h-3 rounded-full bg-white absolute top-1 transition-all ${serverState.globalChatMute ? 'left-6' : 'left-1'}`}></div>
-              </button>
-          </div>
-          <p className="text-[10px] text-white/40">Mute all global text chats.</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
-            Total Handled
-          </p>
-          <p className="text-2xl font-serif italic text-[#D4AF37]"><AnimatedStat text="267" /></p>
-        </div>
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
-            Avg Response
-          </p>
-          <p className="text-2xl font-serif italic text-white/90"><AnimatedStat text="14" /><span className="text-sm">m</span></p>
-        </div>
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
-            Active Bans
-          </p>
-          <p className="text-2xl font-serif italic text-red-400"><AnimatedStat text="12" /></p>
-        </div>
-      </div>
-      <div className="flex-1 bg-[#111] border border-[#222] rounded-md p-4">
-        <h4 className="text-[10px] uppercase tracking-widest text-white/50 mb-4 font-mono">
-          Ticket Traffic
-        </h4>
-        <div className="h-48 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>
-              <XAxis
-                dataKey="name"
-                stroke="#333"
-                fontSize={10}
-                tickLine={false}
-              />
-              <YAxis stroke="#333" fontSize={10} tickLine={false} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#111",
-                  borderColor: "#333",
-                  fontSize: "12px",
-                }}
-                itemStyle={{ color: "#D4AF37" }}
-              />
-              <Line
-                type="monotone"
-                dataKey="tickets"
-                stroke="#D4AF37"
-                strokeWidth={2}
-                dot={{ fill: "#D4AF37", r: 4 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          Weekly ticket volume charts and in-game server lock controls require a backend analytics aggregator and Roblox Open Cloud webhook bridge. Modifying <code className="text-white/80">site_config/public_settings</code> is restricted to Root Admin clearance.
         </div>
       </div>
     </motion.div>
   );
 }
 
-function SystemHealthLog() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
-    >
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-serif italic text-white/90">
-          System Health & Logs
-        </h3>
-        <div className="flex gap-2">
-          <button className="flex items-center gap-2 text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-1.5 rounded hover:bg-red-500/20 transition-colors">
-            <Square size={12} /> Force Reconnect
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 mb-4">
-        <div className="bg-[#111] border border-green-500/30 rounded-md p-4 flex flex-col justify-between">
-          <h4 className="text-[10px] uppercase tracking-widest text-green-400 font-mono mb-2">
-            Database Status (Firebase)
-          </h4>
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_#22c55e]"></span>
-            <span className="text-xs text-white/80">
-              Online - Connected (xpr-studio-website)
-            </span>
-          </div>
-        </div>
-        <div className="bg-[#111] border border-green-500/30 rounded-md p-4 flex flex-col justify-between">
-          <h4 className="text-[10px] uppercase tracking-widest text-green-400 font-mono mb-2">
-            Game Server API
-          </h4>
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-500"></span>
-            <span className="text-xs text-white/70">
-              Online (Latency: 45ms)
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex-1 bg-black border border-[#222] rounded-md p-4 font-mono text-[10px] sm:text-xs overflow-y-auto relative custom-scrollbar mt-2">
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(212,175,55,0.03)_1px,transparent_1px)] bg-[size:100%_4px] pointer-events-none"></div>
-        <div className="text-[#D4AF37] mb-4">
-          XPR_OS v3.0.0 (Attack on Titan Branch) initialized...
-        </div>
-        <div className="text-green-400 mb-1 bg-green-500/10 p-1 border-l-2 border-green-500">
-          [FIREBASE] Connected to xpr-studio-website.firebaseapp.com
-        </div>
-        <div className="text-blue-400 mb-1">
-          [AUTH] Firebase Authentication initialized.
-        </div>
-        <div className="text-green-400 mb-1">
-          [08:42:01] [SERVER] AoT_Main_Instance_1 spawned successfully.
-        </div>
-        <div className="text-blue-400 mb-1">
-          [08:45:12] [AUTH] Dev_Alpha authenticated via SSO.
-        </div>
-        <div className="text-white/70 mb-1">
-          [08:55:01] [CRON] Routing titan pathing algorithms... completed.
-        </div>
-        <div className="text-green-400 mt-8 animate-pulse">_</div>
-      </div>
-    </motion.div>
-  );
-}
-
-function ContentManager() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full items-center justify-center text-center p-8"
-    >
-      <FileText size={48} className="text-white/20 mb-4" />
-      <h3 className="text-2xl font-serif italic text-white/90 mb-2">
-        Content Management
-      </h3>
-      <p className="text-sm text-white/50 max-w-md">
-        Edit wiki articles, update community rules, and publish blog posts
-        directly from this interface. (Module loading...)
-      </p>
-    </motion.div>
-  );
-}
-
-function RoleManagement() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full items-center justify-center text-center p-8"
-    >
-      <ShieldAlert size={48} className="text-[#D4AF37]/50 mb-4" />
-      <h3 className="text-2xl font-serif italic text-white/90 mb-2">
-        Role Management
-      </h3>
-      <p className="text-sm text-white/50 max-w-md">
-        Manage staff permissions, promote community members, and audit role
-        changes. (Module loading...)
-      </p>
-    </motion.div>
-  );
-}
-
-function TicketActionLog() {
-  const [filterType, setFilterType] = React.useState("all");
-  const [filterDate, setFilterDate] = React.useState("today");
-
-  const logs = [
-    {
-      id: 1,
-      time: "14:32:01",
-      action: "Ticket Closed",
-      user: "Staff_Alpha",
-      ticket: "#TKT-1042",
-      type: "close",
-    },
-    {
-      id: 2,
-      time: "14:15:22",
-      action: "User Assigned",
-      user: "Staff_Beta",
-      ticket: "#TKT-1043",
-      type: "assign",
-    },
-    {
-      id: 3,
-      time: "13:50:04",
-      action: "Status Updated: STAFF DISCUSSION",
-      user: "Dev_Alpha",
-      ticket: "#TKT-1044",
-      type: "status",
-    },
-    {
-      id: 4,
-      time: "12:22:11",
-      action: "Ticket Claimed",
-      user: "Staff_Gamma",
-      ticket: "#TKT-1045",
-      type: "claim",
-    },
-    {
-      id: 5,
-      time: "11:05:45",
-      action: "Ticket Closed",
-      user: "Staff_Alpha",
-      ticket: "#TKT-1040",
-      type: "close",
-    },
-    {
-      id: 6,
-      time: "10:30:12",
-      action: "User Assigned",
-      user: "Staff_Beta",
-      ticket: "#TKT-1041",
-      type: "assign",
-    },
-  ];
-
+function TicketActionLog({ entries }: { entries: SessionActionEntry[]; key?: React.Key }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full gap-4"
     >
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
+      <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Ticket Action Log
+          Session Action Log
         </h3>
-        <div className="flex flex-wrap gap-2">
-          <input
-            type="text"
-            placeholder="Search User or Ticket..."
-            className="bg-[#111] border border-[#333] rounded px-3 py-2 text-xs text-white outline-none focus:border-[#D4AF37]"
-          />
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="bg-[#111] border border-[#333] rounded px-3 py-2 text-xs text-white outline-none focus:border-[#D4AF37]"
-          >
-            <option value="all">All Actions</option>
-            <option value="close">Ticket Closed</option>
-            <option value="assign">User Assigned</option>
-            <option value="status">Status Updated</option>
-            <option value="claim">Ticket Claimed</option>
-          </select>
-          <select
-            value={filterDate}
-            onChange={(e) => setFilterDate(e.target.value)}
-            className="bg-[#111] border border-[#333] rounded px-3 py-2 text-xs text-white outline-none focus:border-[#D4AF37]"
-          >
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="week">Last 7 Days</option>
-            <option value="month">Last 30 Days</option>
-          </select>
-        </div>
+        <p className="text-xs text-white/50 font-mono mt-1">
+          Displays real actions performed in your current browser session. Global historical <code className="text-white/80">audit_logs</code> listing requires an Admin SDK backend index.
+        </p>
       </div>
-      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
-          {logs.map((log) => (
-            <div
-              key={log.id}
-              className="p-4 border-b border-[#222] hover:bg-[#1a1a1a] transition-colors flex items-center justify-between"
-            >
-              <div className="flex items-center gap-4">
-                <div
-                  className={`p-2 rounded ${log.type === "close" ? "bg-red-500/10 text-red-400" : log.type === "assign" ? "bg-blue-500/10 text-blue-400" : log.type === "status" ? "bg-yellow-500/10 text-yellow-400" : "bg-green-500/10 text-green-400"}`}
-                >
-                  <Activity size={16} />
-                </div>
-                <div>
-                  <h4 className="text-sm font-medium text-white/80">
-                    {log.action}
-                  </h4>
-                  <div className="flex items-center gap-3 mt-1 text-[10px] font-mono text-white/40 uppercase">
-                    <span>{log.ticket}</span>
-                    <span>•</span>
-                    <span>{log.time}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] uppercase tracking-wider bg-white/5 border border-white/10 px-2 py-1 rounded text-white/50">
-                  {log.user}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </motion.div>
-  );
-}
 
-function StaffManagement() {
-  const staffMembers = [
-    {
-      id: 1,
-      name: "Staff_Alpha",
-      role: "Executive Staff",
-      rank: 5,
-      lastActive: "2 mins ago",
-    },
-    {
-      id: 2,
-      name: "Staff_Beta",
-      role: "Senior Staff",
-      rank: 4,
-      lastActive: "1 hour ago",
-    },
-    {
-      id: 3,
-      name: "Dev_Alpha",
-      role: "Head of Staff",
-      rank: 6,
-      lastActive: "Just now",
-    },
-    {
-      id: 4,
-      name: "Staff_Gamma",
-      role: "Initiate Staff",
-      rank: 3,
-      lastActive: "12 hours ago",
-    },
-  ];
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
-    >
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h3 className="text-lg font-serif italic text-white/90">
-            Staff Management
-          </h3>
-          <p className="text-xs text-white/50 font-mono mt-1">
-            Promote, assign roles, and revoke permissions.
+      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-y-auto p-4 space-y-2">
+        {entries.length === 0 ? (
+          <p className="text-xs text-white/40 font-mono text-center py-8">
+            No staff operations recorded in this session yet.
           </p>
-        </div>
-        <button className="text-[10px] uppercase tracking-wider bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-[#D4AF37] px-4 py-2 rounded hover:bg-[#D4AF37]/20 transition-colors">
-          + Add Staff Member
-        </button>
-      </div>
-
-      <div className="flex-1 bg-[#111] border border-[#222] rounded-md overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#1a1a1a] border-b border-[#222]">
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono">
-                  Member
-                </th>
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono">
-                  Current Role
-                </th>
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono">
-                  Last Active
-                </th>
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono text-right">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {staffMembers.map((member) => (
-                <tr
-                  key={member.id}
-                  className="border-b border-[#222] hover:bg-[#151515] transition-colors"
-                >
-                  <td className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded bg-[#222] flex items-center justify-center text-xs font-medium text-white/80">
-                        {member.name.charAt(0)}
-                      </div>
-                      <span className="text-sm font-medium text-white/90">
-                        {member.name}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="p-4">
-                    <span
-                      className={`text-[10px] uppercase tracking-wider px-2 py-1 rounded ${member.rank === 6 ? "bg-[#D4AF37]/10 text-[#D4AF37] border border-[#D4AF37]/30" : "bg-white/5 text-white/60 border border-white/10"}`}
-                    >
-                      {member.role}
-                    </span>
-                  </td>
-                  <td className="p-4 text-xs text-white/50">
-                    {member.lastActive}
-                  </td>
-                  <td className="p-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button className="text-[10px] uppercase tracking-wider text-blue-400 hover:text-blue-300 bg-blue-500/10 px-2 py-1 rounded border border-blue-500/20">
-                        Promote
-                      </button>
-                      <button className="text-[10px] uppercase tracking-wider text-red-400 hover:text-red-300 bg-red-500/10 px-2 py-1 rounded border border-red-500/20">
-                        Revoke
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        ) : (
+          entries.map((entry) => (
+            <div
+              key={entry.id}
+              className="p-3 border border-[#222] bg-black/50 rounded flex items-center justify-between text-xs font-mono"
+            >
+              <div>
+                <span className="text-[#D4AF37] mr-2">[{entry.time}]</span>
+                <span className="text-white/85">{entry.action}</span>
+                <span className="text-white/40 ml-2">({entry.target})</span>
+              </div>
+              <span className="text-white/50">{entry.actor}</span>
+            </div>
+          ))
+        )}
       </div>
     </motion.div>
   );

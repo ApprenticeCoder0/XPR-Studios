@@ -2,10 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {resolveViteBasePath} from './src/utils/viteBase';
 
 export default defineConfig(() => {
   return {
-    base: '/',
+    base: resolveViteBasePath(process.env.VITE_BASE_PATH),
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

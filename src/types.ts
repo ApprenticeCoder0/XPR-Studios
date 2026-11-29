@@ -9,14 +9,40 @@ export enum UserRole {
   ADMIN = 7,
 }
 
+export interface UserPortfolioItem {
+  name: string;
+  role: string;
+  views: string;
+}
+
+export interface UserSocialLink {
+  name: string;
+  connected: boolean;
+  value: string;
+}
+
+export interface UserPrivacySettings {
+  isPublic: boolean;
+  showPortfolio: boolean;
+  showStats: boolean;
+  showBadges: boolean;
+}
+
 export interface User {
   id: string;
   name: string;
   email: string;
+  emailVerified?: boolean;
   role: UserRole;
   profilePicture?: string;
   bio?: string;
+  themeColor?: string;
+  activityStatus?: boolean;
+  privacy?: UserPrivacySettings;
+  portfolio?: UserPortfolioItem[];
+  socials?: UserSocialLink[];
   badges?: string[];
+  isTestSession?: boolean;
 }
 
 export enum TicketSituation {
@@ -48,7 +74,29 @@ export interface Ticket {
   authorId: string;
   category: string;
   createdAt: string;
+  updatedAt?: string;
   situation: TicketSituation;
   grade: TicketGrade;
   time: TicketTime;
+  staffResponse?: string;
+  assignedStaffId?: string;
+}
+
+export interface BanRecord {
+  id: string;
+  username: string;
+  reason: string;
+  date: string;
+  status: "Active" | "Permanent" | "Appealed" | "Lifted";
+  appealable: boolean;
+  issuedBy: string;
+}
+
+export interface SiteConfig {
+  maintenanceMode: boolean;
+  maxPlayers: number;
+  globalMultiplier: number;
+  serverLocked: boolean;
+  whitelistEnforced: boolean;
+  globalChatMute: boolean;
 }

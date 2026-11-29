@@ -22,19 +22,19 @@ const WIKI_CATEGORIES = [
 const WIKI_ARTICLES: Record<string, { title: string; content: string }[]> = {
   "getting-started": [
     {
-      title: "How to Join the Server",
+      title: "How to Join the Experience",
       content:
-        "To join, you must first link your Discord account. Download the required mods, then use the connection IP provided in the verified channel.",
+        "Join our official Discord server and review the regiment guidelines. Once verified, launch the XPR Studio Attack on Titan Roblox experience via the official community links.",
     },
     {
       title: "Creating Your First Character",
       content:
-        "Character creation requires a valid backstory. Please avoid using famous names or copyrighted characters. Approval usually takes less than 24 hours.",
+        "Character creation requires a valid backstory suited for life within the Walls. Please avoid using famous names or copyrighted characters outside permitted lore.",
     },
     {
-      title: "Basic Keybinds",
+      title: "ODM Gear & Core Controls",
       content:
-        "F1: Phone, F2: Inventory, K: Seatbelt, X: Hands Up, T: Chat/Commands. You can rebind these in the game settings menu under FiveM.",
+        "Configure and review your ODM grappling, gas boost, blade swap, and roleplay chat controls inside the in-experience Roblox settings menu.",
     },
   ],
   rules: [

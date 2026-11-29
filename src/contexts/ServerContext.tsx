@@ -29,24 +29,24 @@ export const ServerProvider = ({ children }: { children: ReactNode }) => {
     {
       id: 1,
       tag: "Event",
-      title: "Summer Roleplay Festival",
-      desc: "Join us this weekend for double XP and exclusive in-game events in the Financial District.",
+      title: "Shiganshina Defense Briefing",
+      desc: "Regiment training drills and roleplay coordination schedules are published in the official XPR Studio Discord.",
       image: "https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=2070&auto=format&fit=crop",
       link: "#"
     },
     {
       id: 2,
-      tag: "Store",
-      title: "VIP Status - 50% Off",
-      desc: "Support the server and get access to priority queue, custom nametags, and exclusive vehicles.",
+      tag: "Community",
+      title: "Regiment Recruitment Open",
+      desc: "Apply for Survey Corps, Garrison, or Military Police divisions after completing Cadet orientation.",
       image: "https://images.unsplash.com/photo-1511512578047-dfb367046420?q=80&w=2071&auto=format&fit=crop",
       link: "#"
     },
     {
       id: 3,
       tag: "Update",
-      title: "Patch 3.4.0 Released",
-      desc: "New medical system, improved vehicle handling, and expanding the northern map sectors.",
+      title: "ODM Gear & Wall Physics Devlog",
+      desc: "Ongoing improvements to ODM grappling responsiveness, titan pathing, and server stability.",
       image: "https://images.unsplash.com/photo-1552820728-8b83bb6b773f?q=80&w=2070&auto=format&fit=crop",
       link: "#"
     }

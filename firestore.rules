@@ -1,23 +1,424 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // User Profiles
-    match /users/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == userId;
-    }
-    
-    // Tickets
-    match /tickets/{ticketId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null;
-      allow update, delete: if request.auth != null;
-    }
-    
-    // Default fallback
+
+    // Global default-deny safety net
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // SHARED VALIDATION & IDENTITY HELPERS
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isStaff() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role >= 3
+      );
+    }
+
+    function isValidUrlString(val) {
+      return val is string && val.size() <= 2048 && val.matches('^https?://.+');
+    }
+
+    // -------------------------------------------------------------------------
+    // ENTITY VALIDATION BLUEPRINTS
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name',
+          'bio',
+          'profilePicture',
+          'themeColor',
+          'activityStatus',
+          'privacy',
+          'portfolio',
+          'socials',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 64 &&
+        (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 300)) &&
+        (!('profilePicture' in data) || data.profilePicture == null || isValidUrlString(data.profilePicture)) &&
+        (!('themeColor' in data) || (data.themeColor is string && data.themeColor.size() == 7 && data.themeColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        (!('activityStatus' in data) || data.activityStatus is bool) &&
+        (!('privacy' in data) || (
+          data.privacy is map &&
+          data.privacy.keys().hasOnly(['isPublic', 'showPortfolio', 'showStats', 'showBadges'])
+        )) &&
+        (!('portfolio' in data) || (data.portfolio is list && data.portfolio.size() <= 20)) &&
+        (!('socials' in data) || (data.socials is list && data.socials.size() <= 10)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'lgpdConsent', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
+        (!('lgpdConsent' in data) || data.lgpdConsent is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoleAssignment(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'assignedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'assignedBy', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+        data.role is int && data.role >= 1 && data.role <= 6 &&
+        data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'category',
+          'authorId',
+          'situation',
+          'grade',
+          'time',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title',
+          'description',
+          'category',
+          'authorId',
+          'situation',
+          'grade',
+          'time',
+          'staffResponse',
+          'assignedStaffId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
+        data.category in ['Report a user', 'Appeal your ban', 'Permadeath', 'General support'] &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.situation in ['Not visualized', 'Visualized', 'Pending', 'Communication Phase', 'Staff Discussion', 'Resolved'] &&
+        data.grade in ['Not Very Important', 'Normal', 'Potentially Important', 'Urgent'] &&
+        data.time in ['Very Early', 'Normal Time', 'Too Late'] &&
+        (!('staffResponse' in data) || (data.staffResponse is string && data.staffResponse.size() <= 2000)) &&
+        (!('assignedStaffId' in data) || (data.assignedStaffId is string && data.assignedStaffId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBanRecord(data) {
+      return data.keys().hasAll(['username', 'reason', 'date', 'status', 'appealable', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['username', 'reason', 'date', 'status', 'appealable', 'issuedBy', 'createdAt', 'updatedAt']) &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 240 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 32 &&
+        data.status in ['Active', 'Permanent', 'Appealed', 'Lifted'] &&
+        data.appealable is bool &&
+        data.issuedBy is string && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBanAppeal(data) {
+      return data.keys().hasAll(['banId', 'authorId', 'username', 'statement', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['banId', 'authorId', 'username', 'statement', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.banId) &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.statement is string && data.statement.size() >= 10 && data.statement.size() <= 2000 &&
+        data.status in ['Pending', 'Under Review', 'Accepted', 'Rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 254 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.createdAt == request.time;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['maintenanceMode', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['maintenanceMode', 'maxPlayers', 'globalMultiplier', 'serverLocked', 'whitelistEnforced', 'globalChatMute', 'updatedBy', 'updatedAt']) &&
+        data.maintenanceMode is bool &&
+        (!('maxPlayers' in data) || (data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 100000)) &&
+        (!('globalMultiplier' in data) || (data.globalMultiplier is number && data.globalMultiplier >= 0.1 && data.globalMultiplier <= 20)) &&
+        (!('serverLocked' in data) || data.serverLocked is bool) &&
+        (!('whitelistEnforced' in data) || data.whitelistEnforced is bool) &&
+        (!('globalChatMute' in data) || data.globalChatMute is bool) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'actorName', 'action', 'target', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['actorId', 'actorName', 'action', 'target', 'details', 'createdAt']) &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 64 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 64 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 128 &&
+        data.details is string && data.details.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // ROOT ADMINS & STAFF ROLES (Authoritative RBAC)
+    // -------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isValidRoleAssignment(incoming(), userId) &&
+        isAdmin() &&
+        incoming().assignedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidRoleAssignment(incoming(), userId) &&
+        isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().assignedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'assignedBy', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // USER PROFILES & ISOLATED PII
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        isOwner(userId) ||
+        isAdmin() ||
+        (!('privacy' in existing()) || existing().privacy.isPublic == true)
+      );
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'bio',
+              'profilePicture',
+              'themeColor',
+              'activityStatus',
+              'privacy',
+              'portfolio',
+              'socials',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'lgpdConsent', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // SUPPORT TICKETS
+    // -------------------------------------------------------------------------
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (
+        isOwner(existing().authorId) || isStaff()
+      );
+      allow list: if isSignedIn() && resource.data.authorId == request.auth.uid;
+      allow create: if isValidId(ticketId) &&
+        isSignedIn() &&
+        isValidTicket(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().situation == 'Pending' &&
+        incoming().grade == 'Normal' &&
+        incoming().time == 'Normal Time' &&
+        !('staffResponse' in incoming()) &&
+        !('assignedStaffId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(ticketId) &&
+        isSignedIn() &&
+        isValidTicket(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().situation != 'Resolved' && (
+              (
+                isOwner(existing().authorId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['description', 'updatedAt'])
+              ) || (
+                isStaff() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'situation',
+                  'grade',
+                  'time',
+                  'staffResponse',
+                  'assignedStaffId',
+                  'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // BAN RECORDS & APPEALS
+    // -------------------------------------------------------------------------
+    match /bans/{banId} {
+      allow get: if isValidId(banId);
+      allow list: if resource.data.status in ['Active', 'Permanent', 'Appealed', 'Lifted'];
+      allow create: if isValidId(banId) &&
+        isStaff() &&
+        isValidBanRecord(incoming()) &&
+        incoming().issuedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(banId) &&
+        isStaff() &&
+        isValidBanRecord(incoming()) &&
+        incoming().issuedBy == existing().issuedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'status', 'appealable', 'updatedAt']);
+      allow delete: if isValidId(banId) && isAdmin();
+    }
+
+    match /ban_appeals/{appealId} {
+      allow get: if isValidId(appealId) && isSignedIn() && (
+        isOwner(existing().authorId) || isStaff()
+      );
+      allow list: if isSignedIn() && resource.data.authorId == request.auth.uid;
+      allow create: if isValidId(appealId) &&
+        isSignedIn() &&
+        isValidBanAppeal(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/bans/$(incoming().banId)) &&
+        get(/databases/$(database)/documents/bans/$(incoming().banId)).data.appealable == true;
+      allow update: if isValidId(appealId) &&
+        isStaff() &&
+        isValidBanAppeal(incoming()) &&
+        incoming().banId == existing().banId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status in ['Pending', 'Under Review'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(appealId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // NEWSLETTER SUBSCRIPTIONS (Write-only from client)
+    // -------------------------------------------------------------------------
+    match /newsletter_subscribers/{subscriberId} {
+      allow read, update, delete: if false;
+      allow create: if isValidId(subscriberId) && isValidNewsletterSubscriber(incoming());
+    }
+
+    // -------------------------------------------------------------------------
+    // SITE CONFIG & AUDIT LOGS
+    // -------------------------------------------------------------------------
+    match /site_config/{configId} {
+      allow get: if isValidId(configId) && (configId == 'public_settings' || isStaff());
+      allow list: if false;
+      allow create: if isValidId(configId) &&
+        isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) &&
+        isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'maintenanceMode',
+          'maxPlayers',
+          'globalMultiplier',
+          'serverLocked',
+          'whitelistEnforced',
+          'globalChatMute',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if false;
+      allow create: if isValidId(logId) &&
+        isStaff() &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

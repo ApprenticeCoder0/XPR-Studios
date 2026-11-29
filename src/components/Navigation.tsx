@@ -54,7 +54,7 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
 
   return (
     <>
-      <div className="hidden lg:flex items-center gap-8">
+      <div className="hidden lg:flex items-center gap-4 xl:gap-6">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = currentView === item.id;
@@ -64,7 +64,7 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
               onClick={() => onNavigate(item.id)}
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.95 }}
-              className={`flex items-center gap-2 transition-all duration-300 relative ${
+              className={`flex items-center gap-1.5 transition-all duration-300 relative whitespace-nowrap ${
                 isActive
                   ? "text-[#D4AF37] font-bold"
                   : "text-white/60 hover:text-white/90 font-medium"
@@ -74,7 +74,7 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
                 size={14}
                 className={isActive ? "text-[#D4AF37]" : "opacity-70"}
               />
-              <span className="text-[10px] tracking-[0.2em] uppercase">
+              <span className="text-[10px] tracking-[0.16em] uppercase">
                 {item.label}
               </span>
               {isActive && (
@@ -89,10 +89,12 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
       </div>
 
       <button
+        type="button"
+        aria-label="Toggle navigation menu"
         className="lg:hidden text-white/80 hover:text-[#D4AF37] transition-colors p-2"
         onClick={() => setIsOpen(!isOpen)}
       >
-        <Menu size={24} />
+        <Menu size={22} />
       </button>
 
       <AnimatePresence>

@@ -1,6 +1,4 @@
-import { useServer } from "../contexts/ServerContext";
-import { useToast } from "../contexts/ToastContext";
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Search,
@@ -12,55 +10,71 @@ import {
   Users,
   FileText,
   Database,
-  Activity,
   Terminal,
   ShieldAlert,
   Cpu,
   Map,
-  Server,
-  Play,
-  Square,
   RefreshCw,
-X,
+  X,
+  Info,
+  AlertTriangle,
 } from "lucide-react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 import { LiveMap } from "./LiveMap";
 import { RoleBadge } from "./RoleBadge";
 import { ConfirmModal } from "./ConfirmModal";
 import { AdvancedFeatures } from "./AdvancedFeatures";
 import { useAuth } from "../contexts/AuthContext";
-import { UserRole, TicketGrade, TicketSituation, TicketTime } from "../types";
-
+import { useServer } from "../contexts/ServerContext";
+import { useToast } from "../contexts/ToastContext";
+import {
+  fetchTicketById,
+  subscribeToMyTickets,
+  updateTicketStatus,
+  fetchSiteConfig,
+  saveSiteConfig,
+  assignStaffRole,
+  recordAuditLog,
+  subscribeToBans,
+  testFirestoreConnection,
+} from "../firebase";
+import {
+  UserRole,
+  Ticket,
+  TicketGrade,
+  TicketSituation,
+  BanRecord,
+  SiteConfig,
+} from "../types";
 
 export const AdminContext = React.createContext<{
   addSystemLog: (type: string, msg: string) => void;
-  systemLogs: {time: string, type: string, msg: string}[];
+  systemLogs: { time: string; type: string; msg: string }[];
 }>({ addSystemLog: () => {}, systemLogs: [] });
 
 export function AdminPanel() {
-  const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState("system");
-  const [selectedTicket, setSelectedTicket] = useState<number | null>(null);
-  const [systemLogs, setSystemLogs] = useState([
-    { time: "14:32:01", type: "INFO", msg: "Server instance [us-east-1] initialized." },
-    { time: "14:32:05", type: "WARN", msg: "High memory usage detected on shard 3." },
-    { time: "14:35:12", type: "ERROR", msg: "Failed to sync player datastore. Retrying..." },
-    { time: "14:35:14", type: "INFO", msg: "Datastore sync successful." },
-    { time: "14:40:00", type: "INFO", msg: "Scheduled maintenance check completed." },
+  const { user, logout, isFirebaseBacked } = useAuth();
+  const [activeTab, setActiveTab] = useState("tickets");
+  const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  const [systemLogs, setSystemLogs] = useState<{ time: string; type: string; msg: string }[]>([
+    {
+      time: new Date().toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+      type: "INFO",
+      msg: "Admin console initialized (read/write enforced by Firestore Rules).",
+    },
   ]);
 
-  const addSystemLog = (type: string, msg: string) => {
-    const time = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    setSystemLogs(prev => [{ time, type, msg }, ...prev]);
-  };
-
+  const addSystemLog = useCallback((type: string, msg: string) => {
+    const time = new Date().toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    setSystemLogs((prev) => [{ time, type, msg }, ...prev]);
+  }, []);
 
   if (!user || user.role < UserRole.ADMIN) {
     return (
@@ -78,193 +92,188 @@ export function AdminPanel() {
 
   return (
     <AdminContext.Provider value={{ addSystemLog, systemLogs }}>
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      className="p-6 sm:p-12 max-w-7xl mx-auto flex flex-col w-full"
-    >
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8 border-b border-[#222] pb-6">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-lg bg-red-500/10 flex items-center justify-center border border-red-500/30 shadow-[0_0_15px_rgba(212,175,55,0.1)]">
-            <Cpu className="text-red-500" size={24} />
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0 }}
+        className="p-6 sm:p-12 max-w-7xl mx-auto flex flex-col w-full"
+      >
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8 border-b border-[#222] pb-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-lg bg-red-500/10 flex items-center justify-center border border-red-500/30 shadow-[0_0_15px_rgba(239,68,68,0.1)]">
+              <Cpu className="text-red-500" size={24} />
+            </div>
+            <div>
+              <h2 className="text-3xl font-serif italic tracking-wide text-white/90">
+                Central Command
+              </h2>
+              <div className="flex items-center gap-2 mt-1">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isFirebaseBacked ? "bg-green-500" : "bg-yellow-500"
+                  }`}
+                ></span>
+                <p className="text-[10px] text-red-400 uppercase tracking-widest font-mono">
+                  {isFirebaseBacked
+                    ? `Firebase Auth Session • Level ${user.role} Clearance`
+                    : `Dev Preview Session • Level ${user.role} (Writes Isolated)`}
+                </p>
+              </div>
+            </div>
           </div>
-          <div>
-            <h2 className="text-3xl font-serif italic tracking-wide text-white/90">
-              Central Command
-            </h2>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-              <p className="text-[10px] text-red-500 uppercase tracking-widest font-mono">
-                System Online • Level {user.role} Clearance
-              </p>
+
+          <div className="flex items-center gap-3 bg-[#111] border border-[#222] px-4 py-2 rounded-md">
+            {user.profilePicture ? (
+              <img
+                src={user.profilePicture}
+                alt={user.name}
+                className="w-8 h-8 rounded-full border border-[#333] object-cover"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full border border-[#333] bg-[#222] flex items-center justify-center text-xs font-serif italic text-red-400">
+                {user.name.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="flex flex-col">
+              <span className="text-xs font-bold text-white/80">{user.name}</span>
+              <RoleBadge role={user.role} />
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 bg-[#111] border border-[#222] px-4 py-2 rounded-md">
-          <img
-            src={user.profilePicture}
-            alt="Profile"
-            className="w-8 h-8 rounded-full border border-[#333]"
-          />
-          <div className="flex flex-col">
-            <span className="text-xs font-bold text-white/80">{user.name}</span>
-            <span className="text-[9px] text-red-500 uppercase tracking-wider">
-              {UserRole[user.role]}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid lg:grid-cols-5 gap-8">
-        <div className="lg:col-span-1 flex flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <h3 className="text-[10px] uppercase tracking-widest text-white/40 mb-2 font-mono border-l-2 border-white/20 pl-2">
-              Staff Operations
-            </h3>
-            <TabButton
-              active={activeTab === "system"}
-              onClick={() => {
-                setActiveTab("tickets");
-                setSelectedTicket(null);
-              }}
-              icon={FileText}
-              label="Ticket Center"
-            />
-            <TabButton
-              active={activeTab === "action_log"}
-              onClick={() => setActiveTab("action_log")}
-              icon={Clock}
-              label="Ticket Action Log"
-            />
-            {user.role >= UserRole.STAFF_INITIATE && (
+        <div className="grid lg:grid-cols-5 gap-8">
+          <div className="lg:col-span-1 flex flex-col gap-6">
+            <div className="flex flex-col gap-2">
+              <h3 className="text-[10px] uppercase tracking-widest text-white/40 mb-2 font-mono border-l-2 border-white/20 pl-2">
+                Staff Operations
+              </h3>
+              <TabButton
+                active={activeTab === "tickets"}
+                onClick={() => {
+                  setActiveTab("tickets");
+                  setSelectedTicket(null);
+                }}
+                icon={FileText}
+                label="Ticket Lookup"
+              />
+              <TabButton
+                active={activeTab === "action_log"}
+                onClick={() => setActiveTab("action_log")}
+                icon={Clock}
+                label="Session Action Log"
+              />
               <TabButton
                 active={activeTab === "live_map"}
                 onClick={() => setActiveTab("live_map")}
                 icon={Map}
                 label="Live Map"
               />
-            )}
-            {user.role >= UserRole.STAFF_SENIOR && (
               <TabButton
                 active={activeTab === "overview"}
                 onClick={() => setActiveTab("overview")}
                 icon={BarChart3}
-                label="Staff Overview"
+                label="Operations Overview"
               />
-            )}
-          </div>
+            </div>
 
-          {user.role >= UserRole.STAFF_EXECUTIVE && (
             <div className="flex flex-col gap-2">
               <h3 className="text-[10px] uppercase tracking-widest text-red-500 mb-2 font-mono border-l-2 border-red-500 pl-2">
                 Administration
               </h3>
-              {user.role >= UserRole.PARTNERSHIP && (
-                <TabButton
-                  active={activeTab === "content"}
-                  onClick={() => setActiveTab("content")}
-                  icon={Database}
-                  label="Content & Ads"
-                />
-              )}
-              {user.role >= UserRole.STAFF_SENIOR && (
-                <TabButton
-                  active={activeTab === "editor"}
-                  onClick={() => setActiveTab("editor")}
-                  icon={Settings}
-                  label="Section Editor"
-                />
-              )}
-              {user.role >= UserRole.STAFF_HEAD && (
-                <TabButton
-                  active={activeTab === "staff_management"}
-                  onClick={() => setActiveTab("staff_management")}
-                  icon={Users}
-                  label="Staff Management"
-                />
-              )}
-              {user.role >= UserRole.STAFF_HEAD && (
-                <TabButton
-                  active={activeTab === "system"}
-                  onClick={() => setActiveTab("system")}
-                  icon={Terminal}
-                  label="System Health"
-                />
-              )}
-              {user.role >= UserRole.STAFF_SENIOR && (
-                <TabButton
-                  active={activeTab === "advanced"}
-                  onClick={() => setActiveTab("advanced")}
-                  icon={ShieldAlert}
-                  label="Advanced Modules"
-                />
-              )}
+              <TabButton
+                active={activeTab === "content"}
+                onClick={() => setActiveTab("content")}
+                icon={Database}
+                label="Site Config & Ads"
+              />
+              <TabButton
+                active={activeTab === "editor"}
+                onClick={() => setActiveTab("editor")}
+                icon={Settings}
+                label="Section Editor"
+              />
+              <TabButton
+                active={activeTab === "staff_management"}
+                onClick={() => setActiveTab("staff_management")}
+                icon={Users}
+                label="Role Management"
+              />
+              <TabButton
+                active={activeTab === "system"}
+                onClick={() => setActiveTab("system")}
+                icon={Terminal}
+                label="System Health"
+              />
+              <TabButton
+                active={activeTab === "advanced"}
+                onClick={() => setActiveTab("advanced")}
+                icon={ShieldAlert}
+                label="Advanced Modules"
+              />
             </div>
-          )}
-          
-          <div className="mt-auto pt-8">
-            <div className="bg-[#111] border border-[#222] p-4 rounded-lg flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded bg-[#222] flex items-center justify-center text-xs font-medium text-white/80">
-                  {user.name.charAt(0)}
+
+            <div className="mt-auto pt-8">
+              <div className="bg-[#111] border border-[#222] p-4 rounded-lg flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded bg-[#222] flex items-center justify-center text-xs font-medium text-white/80 shrink-0">
+                    {user.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs text-white/90 font-medium truncate">{user.name}</p>
+                    <RoleBadge role={user.role} />
+                  </div>
                 </div>
-                <div>
-                   <p className="text-xs text-white/90 font-medium">{user.name}</p>
-                   <RoleBadge role={user.role} />
-                </div>
+                <button
+                  onClick={logout}
+                  className="text-[9px] uppercase tracking-wider text-red-500 hover:bg-red-500/10 px-2.5 py-1.5 rounded transition-colors border border-red-500/20 shrink-0"
+                  title="Logout"
+                >
+                  Logout
+                </button>
               </div>
-              <button onClick={logout} className="text-[9px] uppercase tracking-wider text-red-500 hover:bg-red-500/10 px-3 py-1.5 rounded transition-colors border border-red-500/20" title="Logout">
-                Logout
-              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 bg-[#0a0a0a] border border-[#1a1a1a] p-1 rounded-lg min-h-[600px] shadow-2xl relative overflow-hidden">
+            <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:30px_30px] pointer-events-none opacity-20"></div>
+
+            <div className="bg-[#0f0f0f] w-full h-full rounded-md p-6 relative z-10 border border-[#222]">
+              <AnimatePresence mode="wait">
+                {(() => {
+                  switch (activeTab) {
+                    case "tickets":
+                      return (
+                        <TicketCenter
+                          key="tickets"
+                          selectedTicket={selectedTicket}
+                          setSelectedTicket={setSelectedTicket}
+                        />
+                      );
+                    case "action_log":
+                      return <TicketActionLog key="action_log" />;
+                    case "overview":
+                      return <StaffOverview key="overview" />;
+                    case "content":
+                      return <ContentManager key="content" />;
+                    case "staff_management":
+                      return <StaffManagement key="staff_management" />;
+                    case "system":
+                      return <SystemHealthLog key="system" />;
+                    case "live_map":
+                      return <LiveMap userRole={user.role} />;
+                    case "editor":
+                      return <SectionEditor key="editor" />;
+                    case "advanced":
+                      return <AdvancedFeatures userRole={user.role} />;
+                    default:
+                      return null;
+                  }
+                })()}
+              </AnimatePresence>
             </div>
           </div>
         </div>
-
-        <div className="lg:col-span-4 bg-[#0a0a0a] border border-[#1a1a1a] p-1 rounded-lg min-h-[600px] shadow-2xl relative overflow-hidden">
-          {/* Subtle grid background */}
-          <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:30px_30px] pointer-events-none opacity-20"></div>
-
-          <div className="bg-[#0f0f0f] w-full h-full rounded-md p-6 relative z-10 border border-[#222]">
-            <AnimatePresence mode="wait">
-              {(() => {
-                switch (activeTab) {
-                  case "tickets":
-                    return (
-                      <TicketCenter
-                        key="tickets"
-                        selectedTicket={selectedTicket}
-                        setSelectedTicket={setSelectedTicket}
-                      />
-                    );
-                  case "action_log":
-                    return <TicketActionLog key="action_log" />;
-                  case "overview":
-                    return <StaffOverview key="overview" />;
-                  case "content":
-                    return <ContentManager key="content" />;
-                  case "staff_management":
-                    return <StaffManagement key="staff_management" />;
-                  case "system":
-                    return <SystemHealthLog key="system" />;
-                  case "audit_log":
-                    return <AuditLog key="audit_log" />;
-                  case "live_map":
-                    return <LiveMap userRole={user.role as any} />;
-                  case "editor":
-                    return <SectionEditor key="editor" />;
-                  case "advanced":
-                    return <AdvancedFeatures userRole={user.role}  />;
-                  default:
-                    return null;
-                }
-              })()}
-            </AnimatePresence>
-          </div>
-        </div>
-      </div>
-    </motion.div>
+      </motion.div>
     </AdminContext.Provider>
   );
 }
@@ -277,7 +286,7 @@ function TabButton({
 }: {
   active: boolean;
   onClick: () => void;
-  icon: any;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
   label: string;
 }) {
   return (
@@ -291,7 +300,7 @@ function TabButton({
     >
       {active && (
         <motion.div
-          layoutId="activeTabIndicatorStaff"
+          layoutId="activeTabIndicatorAdmin"
           transition={{ type: "spring", stiffness: 300, damping: 30 }}
           className="absolute bottom-0 left-0 right-0 h-[2px] bg-red-500 shadow-[0_0_8px_#ef4444]"
         />
@@ -309,12 +318,106 @@ function TicketCenter({
   selectedTicket,
   setSelectedTicket,
 }: {
-  selectedTicket: number | null;
-  setSelectedTicket: (id: number | null) => void;
+  selectedTicket: Ticket | null;
+  setSelectedTicket: (ticket: Ticket | null) => void;
   key?: React.Key;
 }) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterCat, setFilterCat] = useState("All Categories");
+  const { user, isFirebaseBacked } = useAuth();
+  const { addToast } = useToast();
+  const { addSystemLog } = React.useContext(AdminContext);
+  const [lookupId, setLookupId] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [myTickets, setMyTickets] = useState<Ticket[]>([]);
+  const [responseText, setResponseText] = useState("");
+  const [nextSituation, setNextSituation] = useState<TicketSituation>(
+    TicketSituation.COMMUNICATION_PHASE
+  );
+  const [nextGrade, setNextGrade] = useState<TicketGrade>(TicketGrade.NORMAL);
+  const [updating, setUpdating] = useState(false);
+
+  useEffect(() => {
+    if (!user || !isFirebaseBacked) {
+      setMyTickets([]);
+      return;
+    }
+    const unsub = subscribeToMyTickets(
+      user.id,
+      (list) => setMyTickets(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [user, isFirebaseBacked]);
+
+  useEffect(() => {
+    if (selectedTicket) {
+      setResponseText(selectedTicket.staffResponse || "");
+      setNextSituation(selectedTicket.situation);
+      setNextGrade(selectedTicket.grade);
+    }
+  }, [selectedTicket]);
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lookupId.trim()) return;
+    if (!isFirebaseBacked) {
+      addToast("Sign in with a real Firebase Admin session to query Firestore tickets.", "error");
+      return;
+    }
+    setSearching(true);
+    try {
+      const found = await fetchTicketById(lookupId);
+      if (!found) {
+        addToast("No ticket document found with that ID.", "error");
+      } else {
+        setSelectedTicket(found);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Ticket lookup failed.";
+      addToast(msg, "error");
+      addSystemLog("ERROR", msg);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleUpdateTicket = async () => {
+    if (!selectedTicket || !user) return;
+    if (!isFirebaseBacked) {
+      addToast("Dev Preview mode cannot write to Firestore.", "error");
+      return;
+    }
+    setUpdating(true);
+    try {
+      await updateTicketStatus(selectedTicket.id, {
+        situation: nextSituation,
+        grade: nextGrade,
+        staffResponse: responseText,
+        assignedStaffId: user.id,
+      });
+      await recordAuditLog({
+        actorName: user.name,
+        action: "ADMIN_TICKET_UPDATE",
+        target: selectedTicket.id,
+        details: `Updated status to ${nextSituation} (${nextGrade})`,
+      });
+      setSelectedTicket({
+        ...selectedTicket,
+        situation: nextSituation,
+        grade: nextGrade,
+        staffResponse: responseText,
+        assignedStaffId: user.id,
+      });
+      addSystemLog("SUCCESS", `Ticket ${selectedTicket.id} updated to ${nextSituation}.`);
+      addToast("Ticket updated in Firestore.", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to update ticket.";
+      addToast(msg, "error");
+      addSystemLog("ERROR", msg);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   if (selectedTicket) {
     return (
       <motion.div
@@ -326,80 +429,85 @@ function TicketCenter({
           onClick={() => setSelectedTicket(null)}
           className="text-[10px] uppercase tracking-wider text-white/50 hover:text-red-500 transition-colors flex items-center gap-2 mb-6"
         >
-          <ArrowRight size={12} className="rotate-180" /> Back to Queue
+          <ArrowRight size={12} className="rotate-180" /> Back to Lookup
         </button>
 
-        <div className="flex items-start justify-between mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-6">
           <div>
             <h3 className="text-xl font-serif italic text-white/90">
-              Player RDM at spawn area
+              {selectedTicket.title}
             </h3>
-            <div className="flex items-center gap-3 mt-3">
-              <span className="text-[9px] uppercase tracking-wider bg-red-500/10 text-red-500 px-2 py-1 rounded border border-red-500/20">
-                Report User
+            <div className="flex flex-wrap items-center gap-2 mt-3">
+              <span className="text-[9px] uppercase tracking-wider bg-red-500/10 text-red-400 px-2 py-1 rounded border border-red-500/20">
+                {selectedTicket.category}
               </span>
               <span className="text-[9px] uppercase tracking-wider text-red-400 border border-red-500/30 px-2 py-1 rounded bg-red-500/5">
-                {TicketGrade.URGENT}
+                {selectedTicket.grade}
               </span>
               <span className="text-[9px] uppercase tracking-wider text-blue-400 border border-blue-500/30 px-2 py-1 rounded bg-blue-500/5">
-                {TicketSituation.PENDING}
-              </span>
-              <span className="text-[9px] uppercase tracking-wider text-purple-400 border border-purple-500/30 px-2 py-1 rounded bg-purple-500/5">
-                {TicketTime.NORMAL_TIME}
+                {selectedTicket.situation}
               </span>
             </div>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-[10px] text-white/40 font-mono uppercase">
-              Ticket #{selectedTicket}092
+              ID: {selectedTicket.id}
             </p>
-            <p className="text-[10px] text-white/40 mt-1">
-              By User123 • 2 hours ago
+            <p className="text-[10px] text-white/40 mt-1 font-mono">
+              Author UID: {selectedTicket.authorId}
             </p>
           </div>
         </div>
 
         <div className="bg-[#111] border border-[#222] rounded-md p-4 mb-6">
-          <p className="text-sm text-white/80 leading-relaxed font-light">
-            I was just spawning into the server and this player named
-            "Xxx_Sniper_xxX" immediately shot me before I could even move. I
-            have a clip of this happening. This breaks the spawn killing rules.
+          <p className="text-sm text-white/80 leading-relaxed font-light whitespace-pre-wrap">
+            {selectedTicket.description}
           </p>
         </div>
 
-        <div className="border-t border-[#222] pt-6 mt-auto">
+        <div className="border-t border-[#222] pt-6">
           <h4 className="text-[10px] uppercase tracking-widest text-red-500 mb-4 font-mono">
-            Response Protocol
+            Admin Response Protocol
           </h4>
           <textarea
             rows={4}
+            value={responseText}
+            onChange={(e) => setResponseText(e.target.value)}
             placeholder="Type your official response here..."
-            className="w-full bg-[#111] border border-[#333] focus:border-red-500 outline-none rounded p-3 text-sm resize-none transition-colors"
+            className="w-full bg-[#111] border border-[#333] focus:border-red-500 outline-none rounded p-3 text-sm resize-none transition-colors text-white"
           ></textarea>
-          <div className="flex items-center justify-between mt-4">
-            <select className="bg-[#111] border border-[#333] text-[10px] uppercase tracking-wider p-2 rounded outline-none focus:border-red-500 text-white/70">
-              <option>Update Status to: Communication Phase</option>
-              <option>Update Status to: Staff Discussion</option>
-              <option>Update Status to: Resolved</option>
-            </select>
-            <button className="text-[10px] uppercase tracking-[0.2em] px-6 py-2.5 bg-red-500 text-black font-bold hover:bg-[#c5a230] transition-colors rounded">
-              Submit Response
-            </button>
-          </div>
-          <div className="mt-6 pt-6 border-t border-[#222]">
-            <h4 className="text-[10px] uppercase tracking-widest text-white/50 mb-3 font-mono flex items-center gap-2">
-              <Clock size={12} /> Ticket Logs
-            </h4>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono text-white/40 bg-[#111] p-2 rounded border border-[#222]">
-                <span>[14:32:01] Status updated to: STAFF DISCUSSION</span>
-                <span>Staff_Alpha</span>
-              </div>
-              <div className="flex items-center justify-between text-xs font-mono text-white/40 bg-[#111] p-2 rounded border border-[#222]">
-                <span>[14:15:22] Ticket Claimed</span>
-                <span>Staff_Alpha</span>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 mt-4">
+            <div className="flex flex-wrap gap-3">
+              <select
+                value={nextSituation}
+                onChange={(e) => setNextSituation(e.target.value as TicketSituation)}
+                className="bg-[#111] border border-[#333] text-[10px] uppercase tracking-wider p-2 rounded outline-none focus:border-red-500 text-white/80"
+              >
+                {Object.values(TicketSituation).map((sit) => (
+                  <option key={sit} value={sit}>
+                    {sit}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={nextGrade}
+                onChange={(e) => setNextGrade(e.target.value as TicketGrade)}
+                className="bg-[#111] border border-[#333] text-[10px] uppercase tracking-wider p-2 rounded outline-none focus:border-red-500 text-white/80"
+              >
+                {Object.values(TicketGrade).map((gr) => (
+                  <option key={gr} value={gr}>
+                    {gr}
+                  </option>
+                ))}
+              </select>
             </div>
+            <button
+              disabled={updating}
+              onClick={handleUpdateTicket}
+              className="text-[10px] uppercase tracking-[0.2em] px-6 py-2.5 bg-red-500 text-black font-bold hover:bg-red-400 transition-colors rounded disabled:opacity-50"
+            >
+              {updating ? "Saving..." : "Submit Response"}
+            </button>
           </div>
         </div>
       </motion.div>
@@ -411,290 +519,149 @@ function TicketCenter({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full gap-6"
     >
-      <div className="flex items-center justify-between mb-6">
+      <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Active Support Queue
+          Firestore Ticket Lookup
         </h3>
-        <div className="flex gap-2">
-          <motion.span 
-            animate={{ scale: [1, 1.05, 1], boxShadow: ["0 0 0px rgba(239, 68, 68, 0)", "0 0 10px rgba(239, 68, 68, 0.5)", "0 0 0px rgba(239, 68, 68, 0)"] }}
-            transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-            className="text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-1.5 rounded-full flex items-center gap-2">
-            <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping"></div>
-            12 High Priority
-          </motion.span>
-          <span className="text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-500 px-3 py-1.5 rounded-full">
-            45 Total Tickets
-          </span>
-        </div>
+        <p className="text-xs text-white/50 font-mono mt-1">
+          Inspect and respond to any real ticket document in Firestore by its exact Ticket ID.
+        </p>
       </div>
-      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <div className="p-4 border-b border-[#222] flex gap-4 bg-[#1a1a1a]">
-          <div className="flex-1 relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search active tickets, reports or users..."
-              className="w-full bg-black border border-[#333] rounded-full pl-9 pr-3 py-2 text-xs text-white outline-none focus:border-red-500 transition-colors"
-            />
-          </div>
-          <select 
-            value={filterCat}
-            onChange={(e) => setFilterCat(e.target.value)}
-            className="bg-black border border-[#333] rounded-full px-4 py-2 text-xs text-white outline-none focus:border-red-500 transition-colors appearance-none cursor-pointer hover:bg-[#1a1a1a]">
-            <option>All Categories</option>
-            <option>Report Player</option>
-            <option>Bug Report</option>
-            <option>Donation Issue</option>
-          </select>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          {[1, 2, 3, 4, 5].filter(i => {
-            if (filterCat !== "All Categories" && filterCat !== "Report Player") return false;
-            if (searchQuery) return `TKT-${1042 + i}`.toLowerCase().includes(searchQuery.toLowerCase()) || "Player RDM at spawn area".toLowerCase().includes(searchQuery.toLowerCase());
-            return true;
-          }).map((i) => (
-            <motion.div
-              key={i}
-              whileHover={{ scale: 1.01, boxShadow: "0 0 15px rgba(212, 175, 55, 0.2)", borderColor: "rgba(212, 175, 55, 0.4)" }}
-              onClick={() => setSelectedTicket(i)}
-              className="p-4 border-b border-[#222] hover:bg-[#1a1a1a] cursor-pointer transition-all duration-300 flex items-center justify-between group origin-center relative z-10 hover:z-20"
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></div>
-                <div>
-                  <h4 className="text-sm font-medium text-white/80 group-hover:text-red-500 transition-colors">
-                    Player RDM at spawn area
-                  </h4>
-                  <div className="flex items-center gap-3 mt-1 text-[10px] font-mono text-white/40 uppercase">
-                    <span>#TKT-{1042 + i}</span>
-                    <span>•</span>
-                    <span>Report Player</span>
-                    <span>•</span>
-                    <span>12m ago</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-4">
-                <span className="text-[10px] uppercase tracking-wider bg-white/5 border border-white/10 px-2 py-1 rounded text-white/50">
-                  Awaiting Staff
-                </span>
-                <ArrowRight
-                  size={14}
-                  className="text-white/20 group-hover:text-red-500 transition-colors"
-                />
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </motion.div>
-  );
-}
 
-function PlayerDatabase() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
-    >
-      <div className="flex items-center justify-between mb-6">
-        <h3 className="text-lg font-serif italic text-white/90">
-          Player Database
-        </h3>
-        <div className="flex gap-2 relative w-64">
-          <input
-            type="text"
-            placeholder="Search by Username or ID..."
-            className="w-full bg-[#111] border border-[#333] rounded px-3 py-2 text-xs outline-none focus:border-red-500 text-white pl-8"
-          />
+      <form onSubmit={handleLookup} className="flex gap-3">
+        <div className="flex-1 relative">
           <Search
             size={14}
-            className="absolute left-2.5 top-2.5 text-white/40"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40"
           />
+          <input
+            type="text"
+            value={lookupId}
+            onChange={(e) => setLookupId(e.target.value)}
+            placeholder="Enter exact Firestore Ticket ID..."
+            className="w-full bg-black border border-[#333] rounded-md pl-9 pr-3 py-2.5 text-xs text-white outline-none focus:border-red-500 transition-colors font-mono"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={searching}
+          className="px-5 py-2.5 bg-red-500 text-black text-[10px] uppercase tracking-widest font-bold rounded-md hover:bg-red-400 transition-colors disabled:opacity-50"
+        >
+          {searching ? "Loading..." : "Lookup Ticket"}
+        </button>
+      </form>
+
+      <div className="bg-[#111] border border-[#222] rounded-md p-4 flex items-start gap-3 text-xs text-white/60 leading-relaxed">
+        <Info size={16} className="text-red-400 shrink-0 mt-0.5" />
+        <div>
+          <span className="text-white/90 font-medium block mb-1">
+            Global Queue Listing Isolation
+          </span>
+          Per hardened <code className="text-white/80">firestore.rules</code>, unrestricted <code className="text-white/80">tickets</code> collection scanning is disabled on clients to prevent broad enumeration. Connect a Cloud Function / Staff Queue API for cross-user queue browsing, or look up individual tickets directly by ID above.
         </div>
       </div>
 
       <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-[#1a1a1a] border-b border-[#333]">
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Player
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Status
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Playtime
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Warnings
-              </th>
-              <th className="p-4 text-[10px] uppercase tracking-wider text-white/50 font-medium">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {[
-              {
-                id: 1042,
-                name: "Xx_Sniper_xX",
-                status: "Online",
-                time: "420 hrs",
-                warns: 2,
-              },
-              {
-                id: 8912,
-                name: "Civilian_Bob",
-                status: "Offline",
-                time: "12 hrs",
-                warns: 0,
-              },
-              {
-                id: 991,
-                name: "Officer_Friendly",
-                status: "Online",
-                time: "890 hrs",
-                warns: 0,
-              },
-              {
-                id: 4432,
-                name: "Griefer2023",
-                status: "Banned",
-                time: "4 hrs",
-                warns: 5,
-              },
-            ].map((p, i) => (
-              <tr
-                key={i}
-                className="border-b border-[#222] hover:bg-[#151515] transition-colors"
+        <div className="p-3 bg-[#1a1a1a] border-b border-[#222] text-[10px] uppercase tracking-widest text-white/50 font-mono">
+          Your Own Submitted Tickets ({myTickets.length})
+        </div>
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          {myTickets.length === 0 ? (
+            <p className="text-xs text-white/40 font-mono p-4 text-center">
+              No personal tickets found for your Firebase UID.
+            </p>
+          ) : (
+            myTickets.map((t) => (
+              <div
+                key={t.id}
+                onClick={() => setSelectedTicket(t)}
+                className="p-3 border border-[#222] bg-black/50 hover:border-red-500/50 rounded cursor-pointer flex items-center justify-between transition-colors"
               >
-                <td className="p-4">
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium">{p.name}</span>
-                    <span className="text-[9px] text-white/40 font-mono">
-                      ID: #{p.id}
-                    </span>
-                  </div>
-                </td>
-                <td className="p-4">
-                  <span
-                    className={`text-[10px] uppercase tracking-wider px-2 py-1 rounded ${p.status === "Online" ? "bg-green-500/10 text-green-400 border border-green-500/30" : p.status === "Banned" ? "bg-red-500/10 text-red-400 border border-red-500/30" : "bg-white/5 text-white/40 border border-white/10"}`}
-                  >
-                    {p.status}
+                <div>
+                  <h4 className="text-sm font-medium text-white/85">{t.title}</h4>
+                  <span className="text-[10px] font-mono text-white/40">
+                    {t.id} • {t.category}
                   </span>
-                </td>
-                <td className="p-4 text-xs text-white/70">{p.time}</td>
-                <td className="p-4">
-                  <span
-                    className={`text-xs ${p.warns > 0 ? "text-red-400" : "text-white/40"}`}
-                  >
-                    {p.warns}
-                  </span>
-                </td>
-                <td className="p-4">
-                  <button className="text-[10px] text-red-500 hover:underline mr-3">
-                    View Profile
-                  </button>
-                  <button className="text-[10px] text-white/40 hover:text-white transition-colors">
-                    Logs
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+                <span className="text-[10px] uppercase tracking-wider px-2 py-1 rounded bg-white/5 border border-white/10 text-white/60">
+                  {t.situation}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </motion.div>
   );
 }
 
 function StaffOverview() {
-  const data = [
-    { name: "Mon", tickets: 24 },
-    { name: "Tue", tickets: 18 },
-    { name: "Wed", tickets: 35 },
-    { name: "Thu", tickets: 28 },
-    { name: "Fri", tickets: 42 },
-    { name: "Sat", tickets: 65 },
-    { name: "Sun", tickets: 55 },
-  ];
+  const [bans, setBans] = useState<BanRecord[]>([]);
+  const [siteConfig, setSiteConfig] = useState<SiteConfig | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeToBans(
+      (list) => setBans(list),
+      () => {}
+    );
+    void fetchSiteConfig().then((cfg) => setSiteConfig(cfg));
+    return () => unsub();
+  }, []);
+
+  const activeBansCount = bans.filter(
+    (b) => b.status === "Active" || b.status === "Permanent"
+  ).length;
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full gap-6"
     >
-      <div className="flex items-center justify-between mb-6">
+      <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Staff Performance Overview
+          Operations Overview
         </h3>
-        <div className="flex gap-2">
-          <span className="text-[10px] uppercase tracking-wider bg-red-500/10 text-red-500 px-3 py-1.5 rounded border border-red-500/30">
-            Last 7 Days
+        <p className="text-xs text-white/50 font-mono mt-1">
+          Live counts read directly from Firestore. Synthetic telemetry charts are disabled.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
+          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
+            Active / Permanent Bans
+          </p>
+          <p className="text-2xl font-serif italic text-red-400">{activeBansCount}</p>
+        </div>
+        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
+          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
+            Maintenance Mode
+          </p>
+          <p className="text-xl font-serif italic text-white/90">
+            {siteConfig ? (siteConfig.maintenanceMode ? "Enabled" : "Disabled") : "Not Configured"}
+          </p>
+        </div>
+        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
+          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
+            Max Players Setting
+          </p>
+          <p className="text-xl font-serif italic text-white/90">
+            {siteConfig ? siteConfig.maxPlayers : "—"}
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-[#111] border border-[#222] rounded-md p-5 flex items-start gap-3 text-xs text-white/60 leading-relaxed">
+        <AlertTriangle size={16} className="text-yellow-400 shrink-0 mt-0.5" />
+        <div>
+          <span className="text-white/90 font-medium block mb-1">
+            External Analytics Aggregator Required
           </span>
-        </div>
-      </div>
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
-            Total Handled
-          </p>
-          <p className="text-2xl font-serif italic text-red-500">267</p>
-        </div>
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
-            Avg Response
-          </p>
-          <p className="text-2xl font-serif italic text-white/90">14m</p>
-        </div>
-        <div className="bg-[#111] border border-[#222] p-4 rounded-md">
-          <p className="text-[10px] text-white/50 uppercase tracking-wider font-mono mb-1">
-            Active Bans
-          </p>
-          <p className="text-2xl font-serif italic text-red-400">12</p>
-        </div>
-      </div>
-      <div className="flex-1 bg-[#111] border border-[#222] rounded-md p-4">
-        <h4 className="text-[10px] uppercase tracking-widest text-white/50 mb-4 font-mono">
-          Ticket Traffic
-        </h4>
-        <div className="h-48 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>
-              <XAxis
-                dataKey="name"
-                stroke="#333"
-                fontSize={10}
-                tickLine={false}
-              />
-              <YAxis stroke="#333" fontSize={10} tickLine={false} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#111",
-                  borderColor: "#333",
-                  fontSize: "12px",
-                }}
-                itemStyle={{ color: "#D4AF37" }}
-              />
-              <Line
-                type="monotone"
-                dataKey="tickets"
-                stroke="#D4AF37"
-                strokeWidth={2}
-                dot={{ fill: "#D4AF37", r: 4 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          Historical response-time metrics and cross-user ticket traffic require a Cloud Function / Admin SDK aggregator reading <code className="text-white/80">tickets</code> and <code className="text-white/80">audit_logs</code> server-side.
         </div>
       </div>
     </motion.div>
@@ -703,21 +670,26 @@ function StaffOverview() {
 
 function SystemHealthLog() {
   const { systemLogs: logs, addSystemLog } = React.useContext(AdminContext);
-  const [isReconnecting, setIsReconnecting] = React.useState(false);
-  const [dbStatus, setDbStatus] = React.useState<"Disconnected" | "Reconnecting" | "Online">("Online");
+  const [testing, setTesting] = useState(false);
+  const [dbStatus, setDbStatus] = useState<"Checking" | "Online" | "Unreachable">("Checking");
 
-  const handleForceReconnect = () => {
-    if (isReconnecting || dbStatus === "Online") return;
-    setIsReconnecting(true);
-    setDbStatus("Reconnecting");
-    addSystemLog("INFO", "FORCE_RECONNECT sequence initiated by Admin.");
-    
-    setTimeout(() => {
-      setDbStatus("Online");
-      setIsReconnecting(false);
-      addSystemLog("SUCCESS", "Database connection established via fallback routing.");
-    }, 4500);
-  };
+  const runHealthCheck = useCallback(async () => {
+    setTesting(true);
+    setDbStatus("Checking");
+    const ok = await testFirestoreConnection();
+    setDbStatus(ok ? "Online" : "Unreachable");
+    addSystemLog(
+      ok ? "SUCCESS" : "WARN",
+      ok
+        ? "Firestore connectivity check succeeded (site_config/public_settings reachable)."
+        : "Firestore connectivity check failed or blocked by network/rules."
+    );
+    setTesting(false);
+  }, [addSystemLog]);
+
+  useEffect(() => {
+    void runHealthCheck();
+  }, [runHealthCheck]);
 
   return (
     <motion.div
@@ -728,113 +700,169 @@ function SystemHealthLog() {
     >
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-serif italic text-white/90">
-          System Health & Logs
+          System Health & Session Logs
         </h3>
-        <div className="flex gap-2">
-          <button 
-            onClick={handleForceReconnect}
-            disabled={isReconnecting || dbStatus === "Online"}
-            className={`flex items-center gap-2 text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-colors ${dbStatus === "Online" ? "bg-green-500/10 border border-green-500/30 text-green-400 opacity-50 cursor-not-allowed" : isReconnecting ? "bg-orange-500/10 border border-orange-500/30 text-orange-400" : "bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20"}`}
+        <button
+          onClick={runHealthCheck}
+          disabled={testing}
+          className="flex items-center gap-2 text-[10px] uppercase tracking-wider px-3 py-1.5 rounded transition-colors bg-[#111] border border-[#333] text-white/80 hover:border-red-500 disabled:opacity-50"
+        >
+          <RefreshCw size={12} className={testing ? "animate-spin" : ""} />
+          {testing ? "Checking..." : "Test Firebase Connection"}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+        <div
+          className={`bg-[#111] border rounded-md p-4 flex flex-col justify-between ${
+            dbStatus === "Online"
+              ? "border-green-500/30"
+              : dbStatus === "Checking"
+              ? "border-yellow-500/30"
+              : "border-red-500/30"
+          }`}
+        >
+          <h4
+            className={`text-[10px] uppercase tracking-widest font-mono mb-2 ${
+              dbStatus === "Online"
+                ? "text-green-400"
+                : dbStatus === "Checking"
+                ? "text-yellow-400"
+                : "text-red-400"
+            }`}
           >
-            {isReconnecting ? <RefreshCw size={12} className="animate-spin" /> : dbStatus === "Online" ? <Shield size={12} /> : <Square size={12} />} 
-            {isReconnecting ? "Reconnecting..." : dbStatus === "Online" ? "Connected" : "Force Reconnect"}
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 mb-4">
-        <div className={`bg-[#111] border rounded-md p-4 flex flex-col justify-between ${dbStatus === "Online" ? "border-green-500/30" : dbStatus === "Reconnecting" ? "border-orange-500/30" : "border-red-500/30"}`}>
-          <h4 className={`text-[10px] uppercase tracking-widest font-mono mb-2 ${dbStatus === "Online" ? "text-green-400" : dbStatus === "Reconnecting" ? "text-orange-400" : "text-red-400"}`}>
-            Database Status (Firebase)
+            Database Status (Firebase Firestore)
           </h4>
           <div className="flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full ${dbStatus === "Online" ? "bg-green-500 shadow-[0_0_8px_#22c55e]" : dbStatus === "Reconnecting" ? "bg-orange-500 animate-pulse" : "bg-red-500 animate-pulse"}`}></span>
-            <span className="text-xs text-white/70">
-              {dbStatus === "Online" ? "Online - Connected (xpr-studio-website)" : dbStatus === "Reconnecting" ? "Attempting Connection..." : "Disconnected - Using Mock Data"}
+            <span
+              className={`w-2 h-2 rounded-full ${
+                dbStatus === "Online"
+                  ? "bg-green-500"
+                  : dbStatus === "Checking"
+                  ? "bg-yellow-500 animate-pulse"
+                  : "bg-red-500"
+              }`}
+            ></span>
+            <span className="text-xs text-white/80">
+              {dbStatus === "Online"
+                ? "Online — Reachable (xpr-studio-website)"
+                : dbStatus === "Checking"
+                ? "Checking Firestore..."
+                : "Offline / Rules Restricted"}
             </span>
           </div>
         </div>
-        <div className="bg-[#111] border border-green-500/30 rounded-md p-4 flex flex-col justify-between">
-          <h4 className="text-[10px] uppercase tracking-widest text-green-400 font-mono mb-2">
-            Game Server API
+
+        <div className="bg-[#111] border border-yellow-500/30 rounded-md p-4 flex flex-col justify-between">
+          <h4 className="text-[10px] uppercase tracking-widest text-yellow-400 font-mono mb-2">
+            Game Server Bridge (Roblox)
           </h4>
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-500"></span>
+            <span className="w-2 h-2 rounded-full bg-yellow-500"></span>
             <span className="text-xs text-white/70">
-              Online (Latency: 45ms)
+              Pending External Integration (Backend Required)
             </span>
           </div>
         </div>
       </div>
 
-      <div className="flex-1 bg-black border border-[#222] rounded-md p-4 font-mono text-[10px] sm:text-xs overflow-y-auto relative custom-scrollbar mt-2">
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(212,175,55,0.03)_1px,transparent_1px)] bg-[size:100%_4px] pointer-events-none"></div>
-        <div className="text-[#D4AF37] mb-4">
-          XPR_OS v3.0.0 (Attack on Titan Branch) initialized...
-        </div>
-        <div className="text-green-400 mb-1 bg-green-500/10 p-1 border-l-2 border-green-500">
-          [FIREBASE] Connected to xpr-studio-website.firebaseapp.com
-        </div>
-        <div className="text-blue-400 mb-1">
-          [AUTH] Firebase Authentication initialized.
-        </div>
-        <div className="text-green-400 mb-1">
-          [08:42:01] [SERVER] AoT_Main_Instance_1 spawned successfully.
-        </div>
-        <div className="text-blue-400 mb-1">
-          [08:45:12] [AUTH] Dev_Alpha authenticated via SSO.
-        </div>
-        <div className="text-white/70 mb-1">
-          [08:55:01] [CRON] Routing titan pathing algorithms... completed.
-        </div>
-        <div className="text-green-400 mt-8 animate-pulse">_</div>
+      <div className="flex-1 bg-black border border-[#222] rounded-md p-4 font-mono text-[10px] sm:text-xs overflow-y-auto custom-scrollbar mt-2 space-y-2">
+        {logs.map((log, i) => (
+          <div
+            key={i}
+            className={`p-1.5 rounded border-l-2 ${
+              log.type === "ERROR"
+                ? "text-red-400 bg-red-500/10 border-red-500"
+                : log.type === "WARN"
+                ? "text-yellow-400 bg-yellow-500/10 border-yellow-500"
+                : log.type === "SUCCESS"
+                ? "text-green-400 bg-green-500/10 border-green-500"
+                : "text-white/70 bg-white/5 border-white/20"
+            }`}
+          >
+            [{log.time}] [{log.type}] {log.msg}
+          </div>
+        ))}
       </div>
     </motion.div>
   );
 }
 
 function ContentManager() {
+  const { user, isFirebaseBacked } = useAuth();
+  const { addToast } = useToast();
   const { addSystemLog } = React.useContext(AdminContext);
+  const { ads, setAds } = useServer();
+
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const { ads, setAds, serverState, setServerState } = useServer();
-
-  const [config, setConfig] = useState({
+  const [loadingConfig, setLoadingConfig] = useState(true);
+  const [config, setConfig] = useState<SiteConfig>({
     maintenanceMode: false,
-    maxPlayers: "1000",
-    globalMultiplier: "1.5",
+    maxPlayers: 1000,
+    globalMultiplier: 1.0,
+    serverLocked: false,
+    whitelistEnforced: true,
+    globalChatMute: false,
   });
 
+  useEffect(() => {
+    void fetchSiteConfig().then((loaded) => {
+      if (loaded) setConfig(loaded);
+      setLoadingConfig(false);
+    });
+  }, []);
+
   const handleAddAd = () => {
-    const newAd = {
-      id: Date.now(),
-      tag: "New Ad",
-      title: "New Promotion",
-      desc: "Description here.",
-      image: "https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=2070&auto=format&fit=crop",
-      link: "#",
-    };
-    setAds([...ads, newAd]);
+    setAds([
+      ...ads,
+      {
+        id: Date.now(),
+        tag: "Event",
+        title: "New Announcement",
+        desc: "Session preview announcement.",
+        image:
+          "https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=2070&auto=format&fit=crop",
+        link: "#",
+      },
+    ]);
   };
 
   const removeAd = (id: number) => {
-    setAds(ads.filter(a => a.id !== id));
+    setAds(ads.filter((a) => a.id !== id));
   };
-  
+
   const updateAd = (id: number, field: string, value: string) => {
-    setAds(ads.map(a => a.id === id ? { ...a, [field]: value } : a));
+    setAds(ads.map((a) => (a.id === id ? { ...a, [field]: value } : a)));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!user || !isFirebaseBacked) {
+      addToast("Dev Preview mode cannot persist site_config to Firestore.", "error");
+      return;
+    }
     setSaving(true);
-    addSystemLog("INFO", "Attempting to sync Global Config to Firebase...");
-    setTimeout(() => {
+    try {
+      await saveSiteConfig(config);
+      await recordAuditLog({
+        actorName: user.name,
+        action: "SITE_CONFIG_UPDATE",
+        target: "site_config/public_settings",
+        details: `maintenanceMode=${config.maintenanceMode}, maxPlayers=${config.maxPlayers}, multiplier=${config.globalMultiplier}`,
+      });
+      addSystemLog("SUCCESS", "Updated site_config/public_settings in Firestore.");
+      addToast("Global site configuration saved to Firestore.", "success");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Firestore rejected site_config write (requires /admins/{uid}).";
+      addSystemLog("ERROR", msg);
+      addToast(msg, "error");
+    } finally {
       setSaving(false);
-      addSystemLog("ERROR", "FIREBASE_MISSING_PERMISSIONS: The caller does not have permission to execute this operation. Configure your Firestore Security Rules in the Firebase Console to allow write access to the 'global_config' collection.");
-    }, 1500);
+    }
   };
-
-  
 
   return (
     <motion.div
@@ -846,55 +874,109 @@ function ContentManager() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
         <div>
           <h3 className="text-lg font-serif italic text-white/90">
-            Content & Ads Management
+            Site Config & Announcements
           </h3>
           <p className="text-xs text-white/50 font-mono mt-1">
-            Update real-time variables directly to Firebase Firestore.
+            {loadingConfig
+              ? "Loading site_config/public_settings..."
+              : "Core settings persist to Firestore site_config/public_settings (requires Root Admin /admins/{uid})."}
           </p>
         </div>
-        <button 
+        <button
           onClick={() => setIsConfirmOpen(true)}
           disabled={saving}
-          className="text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-500 px-6 py-3 rounded hover:bg-red-500/20 transition-colors shadow-[0_0_15px_rgba(239,68,68,0.2)] disabled:opacity-50 whitespace-nowrap"
+          className="text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-500 px-6 py-3 rounded hover:bg-red-500/20 transition-colors disabled:opacity-50 whitespace-nowrap"
         >
-          {saving ? "Syncing..." : "Sync Config"}
+          {saving ? "Saving..." : "Save to Firestore"}
         </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[#111] border border-[#222] rounded-md p-6 space-y-6">
-          <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] mb-2 font-mono border-b border-[#222] pb-2">Core Settings</h4>
-          
+        <div className="bg-[#111] border border-[#222] rounded-md p-6 space-y-5">
+          <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] mb-2 font-mono border-b border-[#222] pb-2">
+            Firestore Site Settings
+          </h4>
+
           <div className="flex items-center justify-between">
             <div>
               <h4 className="text-sm font-medium text-white/90">Maintenance Mode</h4>
-              <p className="text-[10px] text-white/40 uppercase tracking-widest mt-1">Prevents non-staff from logging in.</p>
+              <p className="text-[10px] text-white/40 uppercase tracking-widest mt-1">
+                Marks maintenance flag in public_settings.
+              </p>
             </div>
-            <button 
-              onClick={() => setConfig({...config, maintenanceMode: !config.maintenanceMode})}
-              className={`w-12 h-6 rounded-full transition-colors relative ${config.maintenanceMode ? 'bg-red-500' : 'bg-[#333]'}`}
+            <button
+              type="button"
+              onClick={() =>
+                setConfig({ ...config, maintenanceMode: !config.maintenanceMode })
+              }
+              className={`w-12 h-6 rounded-full transition-colors relative ${
+                config.maintenanceMode ? "bg-red-500" : "bg-[#333]"
+              }`}
             >
-              <div className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${config.maintenanceMode ? 'left-7' : 'left-1'}`}></div>
+              <div
+                className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${
+                  config.maintenanceMode ? "left-7" : "left-1"
+                }`}
+              ></div>
             </button>
           </div>
 
-          <div className="border-t border-[#222] pt-6">
-            <label className="text-[10px] uppercase tracking-widest text-white/70 block mb-3 font-mono">Max Concurrent Players</label>
-            <input 
-              type="number" 
+          <div className="flex items-center justify-between border-t border-[#222] pt-4">
+            <div>
+              <h4 className="text-sm font-medium text-white/90">Whitelist Flag</h4>
+              <p className="text-[10px] text-white/40 uppercase tracking-widest mt-1">
+                Stored in Firestore; requires game bridge to enforce in-game.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setConfig({ ...config, whitelistEnforced: !config.whitelistEnforced })
+              }
+              className={`w-12 h-6 rounded-full transition-colors relative ${
+                config.whitelistEnforced ? "bg-[#D4AF37]" : "bg-[#333]"
+              }`}
+            >
+              <div
+                className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${
+                  config.whitelistEnforced ? "left-7" : "left-1"
+                }`}
+              ></div>
+            </button>
+          </div>
+
+          <div className="border-t border-[#222] pt-4">
+            <label className="text-[10px] uppercase tracking-widest text-white/70 block mb-2 font-mono">
+              Max Concurrent Players
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={100000}
               value={config.maxPlayers}
-              onChange={(e) => setConfig({...config, maxPlayers: e.target.value})}
+              onChange={(e) =>
+                setConfig({ ...config, maxPlayers: Number(e.target.value) || 1 })
+              }
               className="bg-black border border-[#333] rounded px-4 py-2 text-sm text-white w-full focus:border-red-500/50 outline-none transition-colors"
             />
           </div>
 
-          <div className="border-t border-[#222] pt-6">
-            <label className="text-[10px] uppercase tracking-widest text-white/70 block mb-3 font-mono">Global XP Multiplier</label>
-            <input 
-              type="number" 
+          <div className="border-t border-[#222] pt-4">
+            <label className="text-[10px] uppercase tracking-widest text-white/70 block mb-2 font-mono">
+              Global XP Multiplier
+            </label>
+            <input
+              type="number"
               step="0.1"
+              min={0.1}
+              max={20}
               value={config.globalMultiplier}
-              onChange={(e) => setConfig({...config, globalMultiplier: e.target.value})}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  globalMultiplier: Number(e.target.value) || 1.0,
+                })
+              }
               className="bg-black border border-[#333] rounded px-4 py-2 text-sm text-white w-full focus:border-red-500/50 outline-none transition-colors"
             />
           </div>
@@ -902,263 +984,139 @@ function ContentManager() {
 
         <div className="bg-[#111] border border-[#222] rounded-md p-6 flex flex-col">
           <div className="flex items-center justify-between border-b border-[#222] pb-2 mb-4">
-            <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] font-mono">In-Game Advertisements</h4>
-            <button onClick={handleAddAd} className="text-[10px] uppercase tracking-wider text-green-400 hover:text-green-300 transition-colors">+ Create Ad</button>
+            <div>
+              <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] font-mono">
+                Announcements Preview
+              </h4>
+              <p className="text-[10px] text-white/40 font-mono">
+                Local session state only (CMS collection not yet provisioned)
+              </p>
+            </div>
+            <button
+              onClick={handleAddAd}
+              className="text-[10px] uppercase tracking-wider text-green-400 hover:text-green-300 transition-colors"
+            >
+              + Add Item
+            </button>
           </div>
-          
+
           <div className="space-y-4 flex-1">
-            {ads.map(ad => (
+            {ads.map((ad) => (
               <div key={ad.id} className="bg-black border border-[#333] rounded p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <input 
-                    className="bg-transparent border-b border-[#444] text-sm text-white/90 focus:border-[#D4AF37] outline-none" 
-                    value={ad.title} 
-                    onChange={e => updateAd(ad.id, 'title', e.target.value)} 
-                    placeholder="Ad Title"
+                  <input
+                    className="bg-transparent border-b border-[#444] text-sm text-white/90 focus:border-[#D4AF37] outline-none"
+                    value={ad.title}
+                    onChange={(e) => updateAd(ad.id, "title", e.target.value)}
+                    placeholder="Title"
                   />
-                  <button 
+                  <button
                     onClick={() => removeAd(ad.id)}
                     className="text-[9px] uppercase tracking-widest px-2 py-1 rounded bg-red-500/10 text-red-500 border border-red-500/30"
                   >
                     Delete
                   </button>
                 </div>
-                <input 
-                  className="w-full bg-[#111] border border-[#222] text-xs text-white/70 p-2 rounded outline-none focus:border-[#D4AF37]" 
-                  value={ad.desc} 
-                  onChange={e => updateAd(ad.id, 'desc', e.target.value)} 
-                  placeholder="Ad Description"
+                <input
+                  className="w-full bg-[#111] border border-[#222] text-xs text-white/70 p-2 rounded outline-none focus:border-[#D4AF37]"
+                  value={ad.desc}
+                  onChange={(e) => updateAd(ad.id, "desc", e.target.value)}
+                  placeholder="Description"
                 />
-                <input 
-                  className="w-full bg-[#111] border border-[#222] text-xs text-white/70 p-2 rounded outline-none focus:border-[#D4AF37]" 
-                  value={ad.image} 
-                  onChange={e => updateAd(ad.id, 'image', e.target.value)} 
-                  placeholder="Image URL"
-                />
-                <div className="flex gap-2">
-                   <input 
-                    className="w-1/3 bg-[#111] border border-[#222] text-xs text-white/70 p-2 rounded outline-none focus:border-[#D4AF37]" 
-                    value={ad.tag} 
-                    onChange={e => updateAd(ad.id, 'tag', e.target.value)} 
-                    placeholder="Tag (e.g. Event)"
-                  />
-                  <input 
-                    className="flex-1 bg-[#111] border border-[#222] text-xs text-white/70 p-2 rounded outline-none focus:border-[#D4AF37]" 
-                    value={ad.link} 
-                    onChange={e => updateAd(ad.id, 'link', e.target.value)} 
-                    placeholder="Link URL"
-                  />
-                </div>
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      <ConfirmModal 
+      <ConfirmModal
         isOpen={isConfirmOpen}
         onClose={() => setIsConfirmOpen(false)}
-        onConfirm={handleSave}
-        title="Deploy Config?"
-        description="This will instantly update the global configuration for all connected players. Incorrect values may result in server instability."
-        confirmText="Deploy to Firebase"
+        onConfirm={() => void handleSave()}
+        title="Save Site Config to Firestore?"
+        description="This writes your settings to Firestore site_config/public_settings. Requires a valid Firebase Root Admin (/admins/{uid}) session."
+        confirmText="Save Config"
         destructive={true}
-        countdownSeconds={5}
+        countdownSeconds={3}
       />
     </motion.div>
   );
 }
 
-function RoleManagement() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full items-center justify-center text-center p-8"
-    >
-      <ShieldAlert size={48} className="text-red-500/50 mb-4" />
-      <h3 className="text-2xl font-serif italic text-white/90 mb-2">
-        Role Management
-      </h3>
-      <p className="text-sm text-white/50 max-w-md">
-        Manage staff permissions, promote community members, and audit role
-        changes. (Module loading...)
-      </p>
-    </motion.div>
-  );
-}
-
 function TicketActionLog() {
-  const [filterType, setFilterType] = React.useState("all");
-  const [filterDate, setFilterDate] = React.useState("today");
-
-  const logs = [
-    {
-      id: 1,
-      time: "14:32:01",
-      action: "Ticket Closed",
-      user: "Staff_Alpha",
-      ticket: "#TKT-1042",
-      type: "close",
-    },
-    {
-      id: 2,
-      time: "14:15:22",
-      action: "User Assigned",
-      user: "Staff_Beta",
-      ticket: "#TKT-1043",
-      type: "assign",
-    },
-    {
-      id: 3,
-      time: "13:50:04",
-      action: "Status Updated: STAFF DISCUSSION",
-      user: "Dev_Alpha",
-      ticket: "#TKT-1044",
-      type: "status",
-    },
-    {
-      id: 4,
-      time: "12:22:11",
-      action: "Ticket Claimed",
-      user: "Staff_Gamma",
-      ticket: "#TKT-1045",
-      type: "claim",
-    },
-    {
-      id: 5,
-      time: "11:05:45",
-      action: "Ticket Closed",
-      user: "Staff_Alpha",
-      ticket: "#TKT-1040",
-      type: "close",
-    },
-    {
-      id: 6,
-      time: "10:30:12",
-      action: "User Assigned",
-      user: "Staff_Beta",
-      ticket: "#TKT-1041",
-      type: "assign",
-    },
-  ];
+  const { systemLogs } = React.useContext(AdminContext);
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full gap-4"
     >
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
+      <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Ticket Action Log
+          Session Action Log
         </h3>
-        <div className="flex flex-wrap gap-2">
-          <input
-            type="text"
-            placeholder="Search User or Ticket..."
-            className="bg-[#111] border border-[#333] rounded px-3 py-2 text-xs text-white outline-none focus:border-red-500"
-          />
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="bg-[#111] border border-[#333] rounded px-3 py-2 text-xs text-white outline-none focus:border-red-500"
-          >
-            <option value="all">All Actions</option>
-            <option value="close">Ticket Closed</option>
-            <option value="assign">User Assigned</option>
-            <option value="status">Status Updated</option>
-            <option value="claim">Ticket Claimed</option>
-          </select>
-          <select
-            value={filterDate}
-            onChange={(e) => setFilterDate(e.target.value)}
-            className="bg-[#111] border border-[#333] rounded px-3 py-2 text-xs text-white outline-none focus:border-red-500"
-          >
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="week">Last 7 Days</option>
-            <option value="month">Last 30 Days</option>
-          </select>
-        </div>
+        <p className="text-xs text-white/50 font-mono mt-1">
+          Displays real operations triggered during this Admin session. Broad historical <code className="text-white/80">audit_logs</code> listing is disabled in client rules and requires a Cloud Function / Admin SDK viewer.
+        </p>
       </div>
-      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
-          {logs.map((log) => (
-            <div
-              key={log.id}
-              className="p-4 border-b border-[#222] hover:bg-[#1a1a1a] transition-colors flex items-center justify-between"
-            >
-              <div className="flex items-center gap-4">
-                <div
-                  className={`p-2 rounded ${log.type === "close" ? "bg-red-500/10 text-red-400" : log.type === "assign" ? "bg-blue-500/10 text-blue-400" : log.type === "status" ? "bg-yellow-500/10 text-yellow-400" : "bg-green-500/10 text-green-400"}`}
-                >
-                  <Activity size={16} />
-                </div>
-                <div>
-                  <h4 className="text-sm font-medium text-white/80">
-                    {log.action}
-                  </h4>
-                  <div className="flex items-center gap-3 mt-1 text-[10px] font-mono text-white/40 uppercase">
-                    <span>{log.ticket}</span>
-                    <span>•</span>
-                    <span>{log.time}</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] uppercase tracking-wider bg-white/5 border border-white/10 px-2 py-1 rounded text-white/50">
-                  {log.user}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-y-auto p-4 space-y-2 font-mono text-xs">
+        {systemLogs.map((log, i) => (
+          <div
+            key={i}
+            className="p-3 border border-[#222] bg-black/60 rounded flex items-start justify-between gap-4"
+          >
+            <span className="text-white/80">{log.msg}</span>
+            <span className="text-white/40 whitespace-nowrap">
+              {log.time} • {log.type}
+            </span>
+          </div>
+        ))}
       </div>
     </motion.div>
   );
 }
 
 function StaffManagement() {
+  const { user, isFirebaseBacked } = useAuth();
+  const { addToast } = useToast();
   const { addSystemLog } = React.useContext(AdminContext);
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const [selectedStaff, setSelectedStaff] = useState<any>(null);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [newStaffEmail, setNewStaffEmail] = useState("");
-  const [newStaffRole, setNewStaffRole] = useState(UserRole.STAFF_INITIATE);
+  const [targetUid, setTargetUid] = useState("");
+  const [targetRole, setTargetRole] = useState<UserRole>(UserRole.STAFF_INITIATE);
+  const [submitting, setSubmitting] = useState(false);
 
-  const staffMembers = [
-    {
-      id: 1,
-      name: "Staff_Alpha",
-      role: UserRole.STAFF_EXECUTIVE,
-      lastActive: "2 mins ago",
-    },
-    {
-      id: 2,
-      name: "Staff_Beta",
-      role: UserRole.STAFF_SENIOR,
-      lastActive: "1 hour ago",
-    },
-    {
-      id: 3,
-      name: "Dev_Alpha",
-      role: UserRole.STAFF_HEAD,
-      lastActive: "Just now",
-    },
-    {
-      id: 4,
-      name: "Staff_Gamma",
-      role: UserRole.STAFF_INITIATE,
-      lastActive: "12 hours ago",
-    },
-  ];
-
-  const handleDemote = () => {
-    addSystemLog("WARN", `Requested demotion for user ${selectedStaff?.name}. Operation denied by Firebase Rules.`);
-    setSelectedStaff(null);
+  const handleAssignRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isFirebaseBacked) {
+      addToast("Dev Preview mode cannot assign roles in Firestore.", "error");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await assignStaffRole(targetUid, targetRole);
+      await recordAuditLog({
+        actorName: user.name,
+        action: "ROLE_ASSIGN",
+        target: targetUid.trim(),
+        details: `Assigned role level ${targetRole} (${UserRole[targetRole]})`,
+      });
+      addSystemLog(
+        "SUCCESS",
+        `Assigned role ${UserRole[targetRole]} (Level ${targetRole}) to UID ${targetUid.trim()}.`
+      );
+      addToast(`Role ${UserRole[targetRole]} saved to Firestore roles/${targetUid.trim()}.`, "success");
+      setTargetUid("");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Firestore rejected role update (requires /admins/{uid} document).";
+      addSystemLog("ERROR", msg);
+      addToast(msg, "error");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -1166,419 +1124,126 @@ function StaffManagement() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
+      className="flex flex-col h-full gap-6"
     >
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h3 className="text-lg font-serif italic text-white/90">
-            Staff Management
-          </h3>
-          <p className="text-xs text-white/50 font-mono mt-1">
-            Promote, assign roles, and revoke permissions.
-          </p>
-        </div>
-        <button 
-          onClick={() => setIsAddModalOpen(true)}
-          className="text-[10px] uppercase tracking-wider bg-red-500/10 border border-red-500/30 text-red-500 px-4 py-2 rounded hover:bg-red-500/20 transition-colors"
-        >
-          + Add Staff Member
-        </button>
-      </div>
-
-      <div className="flex-1 bg-[#111] border border-[#222] rounded-md overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#1a1a1a] border-b border-[#222]">
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono">
-                  Member
-                </th>
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono">
-                  Current Role
-                </th>
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono">
-                  Last Active
-                </th>
-                <th className="p-4 text-[10px] uppercase tracking-widest text-white/50 font-mono text-right">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {staffMembers.map((member) => (
-                <tr
-                  key={member.id}
-                  className="border-b border-[#222] hover:bg-[#151515] transition-colors"
-                >
-                  <td className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded bg-[#222] flex items-center justify-center text-xs font-medium text-white/80">
-                        {member.name.charAt(0)}
-                      </div>
-                      <span className="text-sm font-medium text-white/90">
-                        {member.name}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="p-4">
-                    <RoleBadge role={member.role} />
-                  </td>
-                  <td className="p-4 text-xs text-white/50">
-                    {member.lastActive}
-                  </td>
-                  <td className="p-4 text-right">
-                    <button 
-                      onClick={() => {
-                         setSelectedStaff(member);
-                         setIsConfirmOpen(true);
-                      }}
-                      className="text-[9px] uppercase tracking-wider text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 px-3 py-1.5 rounded transition-colors"
-                    >
-                      Demote
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      
-      <ConfirmModal 
-        isOpen={isConfirmOpen}
-        onClose={() => setIsConfirmOpen(false)}
-        onConfirm={handleDemote}
-        title="Confirm Demotion?"
-        description={`Are you sure you want to demote ${selectedStaff?.name}? Their access will be immediately revoked.`}
-        confirmText="Demote User"
-        destructive={true}
-        countdownSeconds={5}
-      />
-
-      <AnimatePresence>
-        {isAddModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-          >
-            <motion.div
-              initial={{ scale: 0.95, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.95, y: 20 }}
-              className="w-full max-w-md bg-[#0C0C0C] border border-[#222] p-8 relative overflow-hidden"
-            >
-              <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-red-500 to-transparent opacity-80"></div>
-              
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="absolute top-4 right-4 text-white/40 hover:text-white transition-colors"
-              >
-                <X size={18} />
-              </button>
-
-              <h3 className="text-xl font-serif italic text-white/90 mb-6">Promote User to Staff</h3>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="text-[10px] uppercase tracking-widest text-white/50 block mb-2 font-mono">User Email</label>
-                  <input
-                    type="email"
-                    value={newStaffEmail}
-                    onChange={(e) => setNewStaffEmail(e.target.value)}
-                    placeholder="user@example.com"
-                    className="w-full bg-black border border-[#333] rounded px-4 py-3 text-sm text-white focus:border-red-500/50 outline-none transition-colors"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase tracking-widest text-white/50 block mb-2 font-mono">Assign Role</label>
-                  <select
-                    value={newStaffRole}
-                    onChange={(e) => setNewStaffRole(Number(e.target.value))}
-                    className="w-full bg-black border border-[#333] rounded px-4 py-3 text-sm text-white focus:border-red-500/50 outline-none transition-colors"
-                  >
-                    <option value={UserRole.STAFF_INITIATE}>Initiate Staff</option>
-                    <option value={UserRole.STAFF_SENIOR}>Senior Staff</option>
-                    <option value={UserRole.STAFF_EXECUTIVE}>Executive Staff</option>
-                    <option value={UserRole.STAFF_HEAD}>Head Staff</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex gap-4 mt-8">
-                <button
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="flex-1 py-3 text-[10px] uppercase tracking-widest border border-[#333] hover:bg-white/5 transition-colors rounded text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => {
-                    addSystemLog("WARN", `Attempted to promote ${newStaffEmail}. FIREBASE_MISSING_PERMISSIONS: Require ADMIN token.`);
-                    setIsAddModalOpen(false);
-                    setNewStaffEmail("");
-                  }}
-                  className="flex-1 py-3 text-[10px] uppercase tracking-widest rounded transition-colors font-bold bg-red-500 text-black hover:bg-red-400 shadow-[0_0_15px_rgba(239,68,68,0.4)]"
-                >
-                  Confirm Promotion
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
-  );
-}
-
-function AuditLog() {
-  const [filterType, setFilterType] = useState("all");
-  const [filterDate, setFilterDate] = useState("today");
-  const [filterUser, setFilterUser] = useState("");
-
-  const logs = [
-    {
-      id: 1,
-      time: "14:32:01",
-      action: "BAN_USER",
-      user: "Staff_Alpha",
-      target: "Player123",
-      details: "Reason: Exploiting. Duration: Permanent.",
-      type: "destructive",
-    },
-    {
-      id: 2,
-      time: "14:15:22",
-      action: "TICKET_CLOSE",
-      user: "Staff_Beta",
-      target: "#TKT-1043",
-      details: "Resolved player dispute in safezone.",
-      type: "moderate",
-    },
-    {
-      id: 3,
-      time: "13:50:04",
-      action: "UPDATE_CONFIG",
-      user: "Dev_Alpha",
-      target: "GLOBAL_ECONOMY",
-      details: "Modified tax rate from 5% to 6%.",
-      type: "administrative",
-    },
-    {
-      id: 4,
-      time: "12:22:11",
-      action: "PROMOTE_STAFF",
-      user: "Director_Omega",
-      target: "Staff_Beta",
-      details: "Promoted to Senior Staff.",
-      type: "administrative",
-    },
-    {
-      id: 5,
-      time: "11:05:45",
-      action: "UNBAN_USER",
-      user: "Staff_Alpha",
-      target: "Player777",
-      details: "Appeal accepted.",
-      type: "moderate",
-    },
-  ];
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="flex flex-col h-full"
-    >
-      <div className="flex items-center justify-between mb-4">
+      <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Global Audit Log
+          Authoritative Role Management
         </h3>
+        <p className="text-xs text-white/50 font-mono mt-1">
+          Assign or revoke staff clearance levels (1–6) in Firestore <code className="text-white/80">roles/{"{uid}"}</code>.
+        </p>
       </div>
 
-      <div className="flex flex-wrap gap-4 mb-6 bg-[#111] p-4 rounded-md border border-[#222]">
-        <div className="flex-1 min-w-[200px]">
-          <label className="text-[9px] uppercase tracking-widest text-white/50 block mb-2 font-mono">
-            Staff User
+      <div className="bg-red-500/10 border border-red-500/30 rounded-md p-4 flex items-start gap-3 text-xs text-red-200/90 leading-relaxed">
+        <ShieldAlert size={18} className="text-red-400 shrink-0 mt-0.5" />
+        <div>
+          <span className="font-bold uppercase tracking-wider text-red-400 block mb-1">
+            Root Admin Protection Active
+          </span>
+          Per hardened <code className="text-white">firestore.rules</code>, client applications can never write to <code className="text-white">/admins/{"{uid}"}</code> (<code className="text-white">allow write: if false</code>) and cannot list all users. Root Admin grants/revocations must be performed by the project owner in Firebase Console or via Admin SDK.
+        </div>
+      </div>
+
+      <form
+        onSubmit={handleAssignRole}
+        className="bg-[#111] border border-[#222] rounded-md p-6 space-y-4 max-w-xl"
+      >
+        <div>
+          <label className="text-[10px] uppercase tracking-widest text-white/60 block mb-2 font-mono">
+            Target User Firebase UID
           </label>
           <input
             type="text"
-            placeholder="Search username..."
-            value={filterUser}
-            onChange={(e) => setFilterUser(e.target.value)}
-            className="w-full bg-black border border-[#333] rounded px-3 py-2 text-xs text-white focus:border-red-500/50 outline-none transition-colors"
+            required
+            value={targetUid}
+            onChange={(e) => setTargetUid(e.target.value)}
+            placeholder="e.g. k8xP2m..."
+            className="w-full bg-black border border-[#333] rounded px-4 py-2.5 text-sm text-white font-mono focus:border-red-500 outline-none"
           />
         </div>
-        <div>
-          <label className="text-[9px] uppercase tracking-widest text-white/50 block mb-2 font-mono">
-            Action Type
-          </label>
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="bg-black border border-[#333] rounded px-3 py-2 text-xs text-white outline-none cursor-pointer focus:border-red-500/50"
-          >
-            <option value="all">All Actions</option>
-            <option value="destructive">Destructive</option>
-            <option value="moderate">Moderate</option>
-            <option value="administrative">Administrative</option>
-          </select>
-        </div>
-        <div>
-          <label className="text-[9px] uppercase tracking-widest text-white/50 block mb-2 font-mono">
-            Time Range
-          </label>
-          <select
-            value={filterDate}
-            onChange={(e) => setFilterDate(e.target.value)}
-            className="bg-black border border-[#333] rounded px-3 py-2 text-xs text-white outline-none cursor-pointer focus:border-red-500/50"
-          >
-            <option value="today">Today</option>
-            <option value="week">This Week</option>
-            <option value="month">This Month</option>
-          </select>
-        </div>
-      </div>
 
-      <div className="flex-1 bg-black border border-[#222] rounded-md overflow-hidden flex flex-col font-mono text-[10px] relative">
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(239,68,68,0.02)_1px,transparent_1px)] bg-[size:100%_4px] pointer-events-none z-10"></div>
-        <div className="overflow-y-auto flex-1 p-4 relative z-20 space-y-2">
-          {logs
-            .filter((log) => 
-               (filterType === "all" || log.type === filterType) &&
-               (filterUser === "" || log.user.toLowerCase().includes(filterUser.toLowerCase()))
-            )
-            .map((log) => (
-            <div
-              key={log.id}
-              className="border-b border-[#222] pb-2 mb-2 last:border-0 hover:bg-white/5 p-2 rounded transition-colors"
-            >
-              <div className="flex justify-between items-start mb-1">
-                <div className="flex gap-4 items-center">
-                  <span className="text-white/40">[{log.time}]</span>
-                  <span className={`px-1.5 py-0.5 rounded text-[9px] tracking-wider ${
-                    log.type === 'destructive' ? 'bg-red-500/10 text-red-500' :
-                    log.type === 'administrative' ? 'bg-purple-500/10 text-purple-400' :
-                    'bg-blue-500/10 text-blue-400'
-                  }`}>
-                    {log.action}
-                  </span>
-                  <span className="text-white/80">User: {log.user}</span>
-                </div>
-                <span className="text-white/30">ID: {log.id}</span>
-              </div>
-              <div className="pl-[76px]">
-                <span className="text-red-400/80 mr-2">Target: {log.target}</span>
-                <span className="text-white/60">|| {log.details}</span>
-              </div>
-            </div>
-          ))}
-          <div className="mt-4 text-red-500/50 animate-pulse">_ END OF LOGS</div>
+        <div>
+          <label className="text-[10px] uppercase tracking-widest text-white/60 block mb-2 font-mono">
+            Clearance Level (1–6)
+          </label>
+          <select
+            value={targetRole}
+            onChange={(e) => setTargetRole(Number(e.target.value) as UserRole)}
+            className="w-full bg-black border border-[#333] rounded px-4 py-2.5 text-sm text-white focus:border-red-500 outline-none"
+          >
+            <option value={UserRole.USER}>Level 1 — Standard User (Revoke Staff)</option>
+            <option value={UserRole.PARTNERSHIP}>Level 2 — Partnership / Trusted</option>
+            <option value={UserRole.STAFF_INITIATE}>Level 3 — Initiate Staff</option>
+            <option value={UserRole.STAFF_SENIOR}>Level 4 — Senior Staff</option>
+            <option value={UserRole.STAFF_EXECUTIVE}>Level 5 — Executive Staff</option>
+            <option value={UserRole.STAFF_HEAD}>Level 6 — Head of Staff</option>
+          </select>
         </div>
-      </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="px-6 py-3 bg-red-500 text-black text-[10px] uppercase tracking-widest font-bold rounded hover:bg-red-400 transition-colors disabled:opacity-50"
+        >
+          {submitting ? "Updating Firestore..." : "Apply Role in Firestore"}
+        </button>
+      </form>
     </motion.div>
   );
 }
 
-
 function SectionEditor() {
-  const [selectedPage, setSelectedPage] = React.useState("Home");
-  const [isConfirmOpen, setIsConfirmOpen] = React.useState(false);
+  const { addToast } = useToast();
+  const { addSystemLog } = React.useContext(AdminContext);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full overflow-y-auto custom-scrollbar pr-2"
+      className="flex flex-col h-full gap-6"
     >
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between">
         <div>
           <h3 className="text-lg font-serif italic text-white/90">
-            Section Editor
+            Static Content Governance
           </h3>
           <p className="text-xs text-white/50 font-mono mt-1">
-            Modify public-facing content without redeploying.
+            Public marketing copy and rules are currently version-controlled in <code className="text-white/80">src/data.ts</code>.
           </p>
         </div>
-        <div className="flex gap-2">
-           <select 
-             value={selectedPage} 
-             onChange={e => setSelectedPage(e.target.value)}
-             className="bg-[#111] border border-[#333] text-white px-3 py-2 text-xs uppercase tracking-wider rounded outline-none focus:border-[#D4AF37]"
-           >
-             <option value="Home">Home Page</option>
-             <option value="Rules">Server Rules</option>
-             <option value="Store">Store Layout</option>
-             <option value="Wiki">Wiki Index</option>
-           </select>
-           <button 
-             onClick={() => setIsConfirmOpen(true)}
-             className="text-[10px] uppercase tracking-wider bg-[#D4AF37] text-black px-4 py-2 rounded hover:bg-[#c5a230] transition-colors font-bold shadow-[0_0_10px_rgba(212,175,55,0.2)]"
-           >
-             Publish Changes
-           </button>
+        <button
+          onClick={() => setIsConfirmOpen(true)}
+          className="text-[10px] uppercase tracking-wider bg-[#1a1a1a] border border-[#333] text-white/80 px-4 py-2 rounded hover:border-[#D4AF37] transition-colors"
+        >
+          Check CMS Status
+        </button>
+      </div>
+
+      <div className="bg-blue-500/10 border border-blue-500/30 rounded p-5 flex items-start gap-3 text-blue-300">
+        <Info size={18} className="mt-0.5 shrink-0" />
+        <div className="space-y-2 text-xs leading-relaxed">
+          <h5 className="font-bold uppercase tracking-wider">
+            CMS Firestore Collection Not Provisioned
+          </h5>
+          <p className="text-blue-200/80">
+            Unlike global runtime flags (<code className="text-white">site_config/public_settings</code>), hero copy, projects, and rules are currently served statically from the GitHub Pages build bundle so public visitors never encounter missing-document failures or unauthorized text tampering.
+          </p>
         </div>
       </div>
 
-      <div className="space-y-6">
-         {/* Hero Section */}
-         <div className="bg-[#111] border border-[#222] rounded p-6">
-            <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] mb-4 font-mono border-b border-[#222] pb-2">Hero Section</h4>
-            <div className="space-y-4">
-               <div>
-                 <label className="text-xs text-white/70 block mb-2 font-medium">Hero Title</label>
-                 <input type="text" defaultValue="Welcome to Roleplay" className="bg-black border border-[#333] rounded px-3 py-2 text-sm text-white w-full focus:border-[#D4AF37] outline-none" />
-               </div>
-               <div>
-                 <label className="text-xs text-white/70 block mb-2 font-medium">Hero Subtitle</label>
-                 <input type="text" defaultValue="Experience the ultimate life simulation." className="bg-black border border-[#333] rounded px-3 py-2 text-sm text-white w-full focus:border-[#D4AF37] outline-none" />
-               </div>
-               <div>
-                 <label className="text-xs text-white/70 block mb-2 font-medium">Background Video URL (optional)</label>
-                 <input type="text" defaultValue="https://video.example.com/bg.mp4" className="bg-black border border-[#333] rounded px-3 py-2 text-sm text-white w-full focus:border-[#D4AF37] outline-none font-mono text-xs" />
-               </div>
-            </div>
-         </div>
-
-         {/* Features List */}
-         <div className="bg-[#111] border border-[#222] rounded p-6">
-            <div className="flex items-center justify-between border-b border-[#222] pb-2 mb-4">
-              <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] font-mono">Feature Highlights</h4>
-              <button className="text-[9px] uppercase tracking-wider text-green-400 hover:text-green-300 transition-colors">+ Add Feature</button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-               {[1, 2, 3, 4].map(i => (
-                 <div key={i} className="bg-black border border-[#333] p-4 rounded group relative">
-                    <button className="absolute top-2 right-2 text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><X size={14}/></button>
-                    <input type="text" defaultValue={`Feature ${i}`} className="bg-transparent border-b border-[#444] text-sm text-white w-full focus:border-[#D4AF37] outline-none mb-2 pb-1 font-medium" />
-                    <textarea rows={2} defaultValue="This is a description of the feature." className="bg-transparent border border-transparent text-xs text-white/70 w-full focus:border-[#444] outline-none resize-none rounded p-1"></textarea>
-                 </div>
-               ))}
-            </div>
-         </div>
-
-         <div className="bg-blue-500/10 border border-blue-500/30 rounded p-4 flex items-start gap-3 text-blue-400">
-            <ShieldAlert size={16} className="mt-0.5 shrink-0" />
-            <div>
-               <h5 className="text-xs font-bold uppercase tracking-wider mb-1">Preview Notice</h5>
-               <p className="text-[10px] text-blue-400/80 leading-relaxed">Changes made here bypass the standard deployment cycle. Ensure all text and links are verified before hitting publish. Some changes may take up to 5 minutes to propagate to CDN edge nodes.</p>
-            </div>
-         </div>
-      </div>
-
-      <ConfirmModal 
+      <ConfirmModal
         isOpen={isConfirmOpen}
         onClose={() => setIsConfirmOpen(false)}
         onConfirm={() => {
-          setIsConfirmOpen(false);
-          // show toast
+          addSystemLog("INFO", "Checked CMS status: static content served from repository build (src/data.ts).");
+          addToast("Public editorial sections are build-managed in src/data.ts.", "info");
         }}
-        title="Publish Live Content?"
-        description="Are you sure you want to push these changes to production? This action will immediately affect all users."
-        confirmText="Publish"
+        title="Static Editorial Mode"
+        description="Dynamic CMS publishing is intentionally disabled until a dedicated cms_content Firestore schema and sanitization pipeline are approved."
+        confirmText="Acknowledge"
         destructive={false}
       />
     </motion.div>
