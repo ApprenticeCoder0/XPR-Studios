@@ -143,3 +143,38 @@ export function mapFirestoreTicketError(error: unknown): string {
   }
   return "Unable to load tickets from Firestore. Please check Firestore API status, rules, or network.";
 }
+
+export function mapFirestoreActionError(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : String(error || "");
+  let extracted = raw;
+
+  if (raw.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown };
+      if (typeof parsed.error === "string" && parsed.error.trim().length > 0) {
+        extracted = parsed.error;
+      }
+    } catch {
+      // Keep raw text when not JSON
+    }
+  }
+
+  const lower = extracted.toLowerCase();
+  if (lower.includes("permission-denied") || lower.includes("missing or insufficient permissions")) {
+    return "Permission denied by Firestore rules. Verify your account clearance and published firestore.rules.";
+  }
+  if (lower.includes("requires an index") || lower.includes("failed-precondition")) {
+    return "A required Firestore index or precondition is missing.";
+  }
+  if (lower.includes("cloud firestore api") || lower.includes("service_disabled")) {
+    return "Cloud Firestore API is disabled on this Firebase project.";
+  }
+  if (lower.includes("offline") || lower.includes("unavailable") || lower.includes("network")) {
+    return "Network error: Firestore is currently unreachable.";
+  }
+  if (lower.includes("not-found")) {
+    return "Target document was not found in Firestore.";
+  }
+
+  return extracted.trim() && !extracted.trim().startsWith("{") ? extracted : fallback;
+}

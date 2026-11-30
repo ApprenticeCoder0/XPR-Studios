@@ -9,7 +9,6 @@ import {
   Shield,
   Code,
   Box,
-  ExternalLink,
   Save,
   Edit3,
   X,
@@ -21,6 +20,7 @@ import { useAchievements, ALL_ACHIEVEMENTS } from "../contexts/AchievementContex
 import { AvatarModal } from "./AvatarModal";
 import { ConfirmModal } from "./ConfirmModal";
 import { deleteCurrentUserAccount, resendVerificationEmail } from "../firebase";
+import { mapFirestoreActionError } from "../utils/support";
 import { UserPortfolioItem, UserSocialLink } from "../types";
 
 const DEFAULT_SOCIALS: UserSocialLink[] = [
@@ -87,6 +87,18 @@ export function UserDashboard({
     setActivityStatus(user.activityStatus ?? true);
   }, [user]);
 
+  useEffect(() => {
+    if (!isProjectModalOpen && socialModalIndex === null) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsProjectModalOpen(false);
+        setSocialModalIndex(null);
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isProjectModalOpen, socialModalIndex]);
+
   if (!user) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
@@ -115,7 +127,7 @@ export function UserDashboard({
       addToast(successMsg, "success");
     } catch (err) {
       addToast(
-        err instanceof Error ? err.message : "Failed to save changes to Firestore.",
+        mapFirestoreActionError(err, "Failed to save changes to Firestore."),
         "error"
       );
     } finally {
@@ -178,9 +190,14 @@ export function UserDashboard({
   };
 
   const handleSaveProfile = async () => {
+    const cleanName = robloxUsername.trim();
+    if (cleanName.length < 2 || cleanName.length > 64) {
+      addToast("Display Name must be between 2 and 64 characters.", "error");
+      return;
+    }
     await persistPartial(
       {
-        name: robloxUsername.trim(),
+        name: cleanName,
         bio: bio.trim(),
         themeColor,
       },
@@ -339,12 +356,14 @@ export function UserDashboard({
                 alt="Avatar"
                 className="w-24 h-24 rounded-2xl border-4 border-[#0a0a0a] object-cover bg-[#111] transition-all"
               />
-              <div
-                className="absolute inset-0 bg-black/60 rounded-2xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
+              <button
+                type="button"
+                aria-label="Change profile avatar"
+                className="absolute inset-0 bg-black/60 rounded-2xl opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition-opacity"
                 onClick={() => setIsAvatarModalOpen(true)}
               >
                 <Edit3 size={20} className="text-white" />
-              </div>
+              </button>
             </div>
             <div className="pb-2">
               <h1 className="text-3xl font-serif italic">{robloxUsername}</h1>
@@ -618,6 +637,7 @@ export function UserDashboard({
                         <button
                           key={color}
                           type="button"
+                          aria-label={`Select profile accent color ${color}`}
                           onClick={() => setThemeColor(color)}
                           className={`w-8 h-8 rounded-full border-2 transition-transform ${
                             themeColor === color ? "border-white scale-110 shadow-lg" : "border-transparent"
@@ -826,6 +846,9 @@ export function UserDashboard({
             className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Add project to portfolio"
               initial={{ scale: 0.95, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.95, y: 20 }}
@@ -834,6 +857,7 @@ export function UserDashboard({
               <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-60"></div>
               <button
                 type="button"
+                aria-label="Close add project dialog"
                 onClick={() => setIsProjectModalOpen(false)}
                 className="absolute top-5 right-5 text-white/40 hover:text-white transition-colors"
               >
@@ -904,6 +928,9 @@ export function UserDashboard({
             className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Link social handle"
               initial={{ scale: 0.95, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.95, y: 20 }}
@@ -912,6 +939,7 @@ export function UserDashboard({
               <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-60"></div>
               <button
                 type="button"
+                aria-label="Close social handle dialog"
                 onClick={() => setSocialModalIndex(null)}
                 className="absolute top-5 right-5 text-white/40 hover:text-white transition-colors"
               >

@@ -4,6 +4,7 @@ import { Gavel, Search, ShieldAlert, ArrowRight, X } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { subscribeToBans, submitBanAppeal } from "../firebase";
+import { mapFirestoreActionError, mapFirestoreTicketError } from "../utils/support";
 import { BanRecord } from "../types";
 
 export function BansPage() {
@@ -36,11 +37,11 @@ export function BansPage() {
         setLoading(false);
         setLoadError(null);
       },
-      () => {
+      (err) => {
         settled = true;
         window.clearTimeout(timeoutId);
         setLoading(false);
-        setLoadError("Unable to load ban records from Firestore right now.");
+        setLoadError(mapFirestoreTicketError(err));
       }
     );
     return () => {
@@ -48,6 +49,15 @@ export function BansPage() {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    if (!selectedBan) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedBan(null);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [selectedBan]);
 
   const filteredBans = bans.filter(
     (b) =>
@@ -74,7 +84,7 @@ export function BansPage() {
       setSelectedBan(null);
     } catch (err) {
       addToast(
-        err instanceof Error ? err.message : "Failed to submit ban appeal.",
+        mapFirestoreActionError(err, "Failed to submit ban appeal."),
         "error"
       );
     } finally {
@@ -149,7 +159,8 @@ export function BansPage() {
           </div>
         ) : filteredBans.length > 0 ? (
           filteredBans.map((ban, i) => (
-            <motion.div
+            <motion.button
+              type="button"
               key={ban.id}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -158,7 +169,7 @@ export function BansPage() {
                 setSelectedBan(ban);
                 setAppealStatement("");
               }}
-              className="bg-[#0A0A0A] border border-[#1A1A1A] hover:border-[#D4AF37]/30 p-6 rounded-lg cursor-pointer group transition-all duration-500 flex flex-col sm:flex-row items-start sm:items-center justify-between"
+              className="w-full text-left bg-[#0A0A0A] border border-[#1A1A1A] hover:border-[#D4AF37]/30 p-6 rounded-lg cursor-pointer group transition-all duration-500 flex flex-col sm:flex-row items-start sm:items-center justify-between"
             >
               <div className="flex items-center gap-6">
                 <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center shrink-0">
@@ -205,7 +216,7 @@ export function BansPage() {
                   className="text-white/20 group-hover:text-[#D4AF37] transition-colors hidden sm:block"
                 />
               </div>
-            </motion.div>
+            </motion.button>
           ))
         ) : (
           <div className="text-center py-20 border border-[#1A1A1A] border-dashed rounded-lg">
@@ -228,6 +239,9 @@ export function BansPage() {
             className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Ban record details for ${selectedBan.username}`}
               initial={{ scale: 0.95, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.95, y: 20 }}
@@ -237,6 +251,7 @@ export function BansPage() {
 
               <button
                 type="button"
+                aria-label="Close ban details"
                 onClick={() => setSelectedBan(null)}
                 className="absolute top-6 right-6 text-white/40 hover:text-white transition-colors"
               >

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Search,
@@ -9,7 +9,9 @@ import {
   Info,
   ChevronRight,
   FileText,
+  X,
 } from "lucide-react";
+import { splitHighlightSegments } from "../utils/support";
 
 const WIKI_CATEGORIES = [
   { id: "getting-started", label: "Getting Started", icon: Book },
@@ -97,12 +99,60 @@ const WIKI_ARTICLES: Record<string, { title: string; content: string }[]> = {
   ],
 };
 
+interface WikiListEntry {
+  catId: string;
+  catLabel: string;
+  index: number;
+  title: string;
+  content: string;
+}
+
 export function WikiPage() {
   const [search, setSearch] = useState("");
   const [activeCat, setActiveCat] = useState("getting-started");
   const [activeArticle, setActiveArticle] = useState<number | null>(null);
 
+  const trimmedSearch = search.trim();
   const articles = WIKI_ARTICLES[activeCat] || [];
+
+  const visibleEntries = useMemo<WikiListEntry[]>(() => {
+    if (!trimmedSearch) {
+      const catLabel =
+        WIKI_CATEGORIES.find((c) => c.id === activeCat)?.label || activeCat;
+      return articles.map((article, index) => ({
+        catId: activeCat,
+        catLabel,
+        index,
+        title: article.title,
+        content: article.content,
+      }));
+    }
+
+    const q = trimmedSearch.toLowerCase();
+    const matches: WikiListEntry[] = [];
+    for (const cat of WIKI_CATEGORIES) {
+      const list = WIKI_ARTICLES[cat.id] || [];
+      list.forEach((article, index) => {
+        if (
+          article.title.toLowerCase().includes(q) ||
+          article.content.toLowerCase().includes(q) ||
+          cat.label.toLowerCase().includes(q)
+        ) {
+          matches.push({
+            catId: cat.id,
+            catLabel: cat.label,
+            index,
+            title: article.title,
+            content: article.content,
+          });
+        }
+      });
+    }
+    return matches;
+  }, [trimmedSearch, activeCat, articles]);
+
+  const selectedArticle =
+    activeArticle !== null ? articles[activeArticle] ?? null : null;
 
   return (
     <motion.div
@@ -141,15 +191,32 @@ export function WikiPage() {
           >
             <input
               type="text"
+              aria-label="Search wiki articles"
               placeholder="Search articles..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-[#111] border border-[#333] focus:border-[#D4AF37] outline-none rounded-lg py-3 px-4 pl-10 text-sm text-white placeholder-white/30 transition-colors"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setActiveArticle(null);
+              }}
+              className="w-full bg-[#111] border border-[#333] focus:border-[#D4AF37] outline-none rounded-lg py-3 px-4 pl-10 pr-9 text-sm text-white placeholder-white/30 transition-colors"
             />
             <Search
               size={16}
-              className="absolute left-4 top-3.5 text-white/30"
+              className="absolute left-4 top-3.5 text-white/30 pointer-events-none"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear wiki search"
+                onClick={() => {
+                  setSearch("");
+                  setActiveArticle(null);
+                }}
+                className="absolute right-3 top-3 text-white/40 hover:text-white transition-colors"
+              >
+                <X size={16} />
+              </button>
+            )}
           </motion.div>
         </div>
       </div>
@@ -166,11 +233,13 @@ export function WikiPage() {
           </h3>
           {WIKI_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
-            const isActive = activeCat === cat.id;
+            const isActive = !trimmedSearch && activeCat === cat.id;
             return (
               <button
+                type="button"
                 key={cat.id}
                 onClick={() => {
+                  setSearch("");
                   setActiveCat(cat.id);
                   setActiveArticle(null);
                 }}
@@ -190,59 +259,105 @@ export function WikiPage() {
           className="lg:col-span-3 bg-[#111] border border-[#222] rounded-xl p-8"
         >
           <AnimatePresence mode="wait">
-            {activeArticle === null ? (
+            {selectedArticle === null ? (
               <motion.div
-                key="list"
+                key={`list-${trimmedSearch || activeCat}`}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 className="space-y-4"
               >
-                <h3 className="text-2xl font-serif italic text-white/90 mb-6">
-                  {WIKI_CATEGORIES.find((c) => c.id === activeCat)?.label}
-                </h3>
-                {articles.map((article, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setActiveArticle(i)}
-                    className="w-full text-left bg-[#1a1a1a] border border-[#333] hover:border-[#D4AF37]/50 p-5 rounded-lg flex items-center justify-between group transition-colors"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 rounded-full bg-[#222] flex items-center justify-center text-white/40 group-hover:bg-[#D4AF37]/10 group-hover:text-[#D4AF37] transition-colors">
-                        <FileText size={18} />
-                      </div>
-                      <span className="text-sm font-medium text-white/80 group-hover:text-white transition-colors">
-                        {article.title}
-                      </span>
-                    </div>
-                    <ChevronRight
-                      size={16}
-                      className="text-white/30 group-hover:text-[#D4AF37] transition-colors"
-                    />
-                  </button>
-                ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+                  <h3 className="text-2xl font-serif italic text-white/90">
+                    {trimmedSearch
+                      ? `Search Results (${visibleEntries.length})`
+                      : WIKI_CATEGORIES.find((c) => c.id === activeCat)?.label}
+                  </h3>
+                  {trimmedSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      className="text-[10px] font-mono uppercase tracking-widest text-[#D4AF37] hover:underline"
+                    >
+                      Clear Filter
+                    </button>
+                  )}
+                </div>
+
+                {visibleEntries.length > 0 ? (
+                  visibleEntries.map((entry) => {
+                    const segments = splitHighlightSegments(entry.title, trimmedSearch);
+                    return (
+                      <button
+                        type="button"
+                        key={`${entry.catId}-${entry.index}`}
+                        onClick={() => {
+                          setActiveCat(entry.catId);
+                          setActiveArticle(entry.index);
+                        }}
+                        className="w-full text-left bg-[#1a1a1a] border border-[#333] hover:border-[#D4AF37]/50 p-5 rounded-lg flex items-center justify-between group transition-colors"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-[#222] flex items-center justify-center text-white/40 group-hover:bg-[#D4AF37]/10 group-hover:text-[#D4AF37] transition-colors shrink-0">
+                            <FileText size={18} />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-sm font-medium text-white/80 group-hover:text-white transition-colors block truncate">
+                              {segments.map((seg, segIdx) =>
+                                seg.match ? (
+                                  <mark
+                                    key={segIdx}
+                                    className="bg-[#D4AF37]/25 text-[#D4AF37] rounded px-0.5 font-semibold"
+                                  >
+                                    {seg.text}
+                                  </mark>
+                                ) : (
+                                  <React.Fragment key={segIdx}>{seg.text}</React.Fragment>
+                                )
+                              )}
+                            </span>
+                            {trimmedSearch && (
+                              <span className="text-[10px] font-mono uppercase tracking-wider text-white/40 block mt-0.5">
+                                {entry.catLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <ChevronRight
+                          size={16}
+                          className="text-white/30 group-hover:text-[#D4AF37] transition-colors shrink-0"
+                        />
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="border border-dashed border-[#333] rounded-lg p-10 text-center text-xs font-mono text-white/45">
+                    No wiki articles match &ldquo;{trimmedSearch}&rdquo;.
+                  </div>
+                )}
               </motion.div>
             ) : (
               <motion.div
-                key="article"
+                key={`article-${activeCat}-${activeArticle}`}
                 initial={{ opacity: 0, x: 20 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
                 className="flex flex-col h-full"
               >
                 <button
+                  type="button"
                   onClick={() => setActiveArticle(null)}
                   className="text-[10px] uppercase tracking-widest text-[#D4AF37] hover:text-white transition-colors flex items-center gap-2 mb-8 self-start bg-[#D4AF37]/10 px-3 py-1.5 rounded-sm"
                 >
-                  <ChevronRight size={12} className="rotate-180" /> Back to
-                  Category
+                  <ChevronRight size={12} className="rotate-180" />{" "}
+                  {trimmedSearch ? "Back to Search Results" : "Back to Category"}
                 </button>
 
                 <h1 className="text-3xl font-serif italic text-white mb-6 leading-tight">
-                  {articles[activeArticle].title}
+                  {selectedArticle.title}
                 </h1>
                 <div className="prose prose-invert prose-sm max-w-none text-white/70 leading-relaxed space-y-4 font-light">
-                  <p>{articles[activeArticle].content}</p>
+                  <p>{selectedArticle.content}</p>
                 </div>
 
                 <div className="mt-12 pt-6 border-t border-[#222] flex items-center justify-between text-[10px] uppercase tracking-widest font-mono text-white/30">

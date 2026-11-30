@@ -41,7 +41,7 @@ export const AchievementProvider = ({ children }: { children: ReactNode }) => {
   });
 
   const unlockedRef = useRef<Set<string>>(new Set(unlockedIds));
-  const [visitedViews, setVisitedViews] = useState<string[]>([]);
+  const visitedViewsRef = useRef<Set<string>>(new Set());
   const { addToast } = useToast();
 
   useEffect(() => {
@@ -71,14 +71,12 @@ export const AchievementProvider = ({ children }: { children: ReactNode }) => {
 
   const trackNavigation = useCallback(
     (view: string) => {
-      setVisitedViews((prev) => {
-        if (prev.includes(view)) return prev;
-        const next = [...prev, view];
-        if (next.length >= 5) {
+      if (!visitedViewsRef.current.has(view)) {
+        visitedViewsRef.current.add(view);
+        if (visitedViewsRef.current.size >= 5) {
           setTimeout(() => unlockAchievement("explorer"), 50);
         }
-        return next;
-      });
+      }
 
       if (view === "dashboard") setTimeout(() => unlockAchievement("first_login"), 50);
       if (view === "community") setTimeout(() => unlockAchievement("social"), 50);

@@ -7,7 +7,6 @@ import {
   onSnapshot,
   query,
   where,
-  orderBy,
   serverTimestamp,
   doc,
   updateDoc,
@@ -33,6 +32,7 @@ import {
   UserRole,
   BanRecord,
   SiteConfig,
+  AuditLogRecord,
 } from "./types";
 import { getPublicFirebaseConfig } from "./config/env";
 import { sanitizeProfileUpdates, validateEmail, validateTicketInput } from "./utils/security";
@@ -179,6 +179,23 @@ export const createTicket = async (input: {
   }
 };
 
+function mapTicketDoc(id: string, data: Record<string, unknown>): Ticket {
+  return {
+    id,
+    title: String(data.title || "Untitled Ticket"),
+    description: String(data.description || ""),
+    authorId: String(data.authorId || ""),
+    category: String(data.category || "General support"),
+    createdAt: timestampToIso(data.createdAt),
+    updatedAt: timestampToIso(data.updatedAt),
+    situation: (data.situation as TicketSituation) || TicketSituation.PENDING,
+    grade: (data.grade as TicketGrade) || TicketGrade.NORMAL,
+    time: (data.time as TicketTime) || TicketTime.NORMAL_TIME,
+    staffResponse: data.staffResponse ? String(data.staffResponse) : undefined,
+    assignedStaffId: data.assignedStaffId ? String(data.assignedStaffId) : undefined,
+  };
+}
+
 export const subscribeToMyTickets = (
   authorId: string,
   callback: (tickets: Ticket[]) => void,
@@ -196,23 +213,39 @@ export const subscribeToMyTickets = (
     return onSnapshot(
       q,
       (snapshot) => {
-        const tickets = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data();
-          return {
-            id: docSnap.id,
-            title: String(data.title || "Untitled Ticket"),
-            description: String(data.description || ""),
-            authorId: String(data.authorId || ""),
-            category: String(data.category || "General support"),
-            createdAt: timestampToIso(data.createdAt),
-            updatedAt: timestampToIso(data.updatedAt),
-            situation: (data.situation as TicketSituation) || TicketSituation.PENDING,
-            grade: (data.grade as TicketGrade) || TicketGrade.NORMAL,
-            time: (data.time as TicketTime) || TicketTime.NORMAL_TIME,
-            staffResponse: data.staffResponse ? String(data.staffResponse) : undefined,
-            assignedStaffId: data.assignedStaffId ? String(data.assignedStaffId) : undefined,
-          } as Ticket;
-        });
+        const tickets = snapshot.docs.map((docSnap) =>
+          mapTicketDoc(docSnap.id, docSnap.data())
+        );
+        tickets.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        callback(tickets);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+  } catch (error) {
+    onError?.(error instanceof Error ? error : new Error(String(error)));
+    return () => {};
+  }
+};
+
+export const subscribeToStaffTickets = (
+  callback: (tickets: Ticket[]) => void,
+  onError?: (err: Error) => void
+) => {
+  const path = "tickets";
+  try {
+    const q = query(collection(db, path), limit(100));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const tickets = snapshot.docs.map((docSnap) =>
+          mapTicketDoc(docSnap.id, docSnap.data())
+        );
         tickets.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         callback(tickets);
       },
@@ -429,6 +462,9 @@ export const updateSafeUserProfile = async (
 ): Promise<Record<string, unknown>> => {
   const sanitized = sanitizeProfileUpdates(updates);
   if (Object.keys(sanitized).length === 0) {
+    if (Object.keys(updates).length > 0) {
+      throw new Error("No valid profile fields to update. Check display name length (min 2 chars) or URL format.");
+    }
     return {};
   }
 
@@ -497,7 +533,7 @@ export const subscribeToBans = (
 ) => {
   const path = "bans";
   try {
-    const q = query(collection(db, path), orderBy("date", "desc"), limit(50));
+    const q = query(collection(db, path), limit(50));
     return onSnapshot(
       q,
       (snapshot) => {
@@ -513,6 +549,7 @@ export const subscribeToBans = (
             issuedBy: String(data.issuedBy || "Staff"),
           };
         });
+        list.sort((a, b) => b.date.localeCompare(a.date));
         callback(list);
       },
       (error) => {
@@ -680,5 +717,44 @@ export const recordAuditLog = async (entry: {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+};
+
+export const subscribeToAuditLogs = (
+  callback: (logs: AuditLogRecord[]) => void,
+  onError?: (err: Error) => void
+) => {
+  const path = "audit_logs";
+  try {
+    const q = query(collection(db, path), limit(50));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const logs = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            actorId: String(data.actorId || ""),
+            actorName: String(data.actorName || "Staff"),
+            action: String(data.action || "ACTION"),
+            target: String(data.target || ""),
+            details: String(data.details || ""),
+            createdAt: timestampToIso(data.createdAt),
+          };
+        });
+        logs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        callback(logs);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+  } catch (error) {
+    onError?.(error instanceof Error ? error : new Error(String(error)));
+    return () => {};
   }
 };

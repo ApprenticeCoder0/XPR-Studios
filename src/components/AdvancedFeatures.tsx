@@ -1,13 +1,11 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { UserRole } from "../types";
 import {
-  Shield,
   Terminal,
   Database,
   Server,
   Users,
-  Settings,
   Activity,
   Lock,
   Globe,
@@ -31,6 +29,7 @@ import {
 import { recordAuditLog } from "../firebase";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
+import { mapFirestoreActionError } from "../utils/support";
 
 interface FeatureDefinition {
   id: string;
@@ -338,6 +337,15 @@ export function AdvancedFeatures({ userRole }: { userRole: UserRole }) {
   const [submitting, setSubmitting] = useState(false);
   const [loggedSuccess, setLoggedSuccess] = useState(false);
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsModalOpen(false);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isModalOpen]);
+
   const handleOpen = (feat: FeatureDefinition) => {
     setSelectedFeature(feat);
     setActionValue("");
@@ -384,9 +392,10 @@ export function AdvancedFeatures({ userRole }: { userRole: UserRole }) {
       addToast("Entry recorded to Firestore audit_logs (awaiting game-server webhook consumer).", "success");
     } catch (err) {
       addToast(
-        err instanceof Error
-          ? err.message
-          : "Firestore rejected this audit write (requires active Staff/Admin rules).",
+        mapFirestoreActionError(
+          err,
+          "Firestore rejected this audit write (requires active Staff/Admin rules)."
+        ),
         "error"
       );
     } finally {
@@ -431,10 +440,11 @@ export function AdvancedFeatures({ userRole }: { userRole: UserRole }) {
             roleColors[feat.role] || "border-white/10 text-white/60 hover:bg-white/5";
 
           return (
-            <div
+            <button
+              type="button"
               key={feat.id}
               onClick={() => handleOpen(feat)}
-              className={`bg-[#111] border rounded-md p-4 cursor-pointer transition-all duration-300 group flex flex-col justify-between ${colorClass}`}
+              className={`text-left bg-[#111] border rounded-md p-4 cursor-pointer transition-all duration-300 group flex flex-col justify-between ${colorClass}`}
             >
               <div>
                 <div className="flex items-start justify-between mb-3">
@@ -450,7 +460,7 @@ export function AdvancedFeatures({ userRole }: { userRole: UserRole }) {
                   {feat.name}
                 </h4>
               </div>
-              <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between">
+              <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between w-full">
                 <span className="text-[9px] text-white/40 font-mono">
                   Lvl {feat.role}
                 </span>
@@ -464,7 +474,7 @@ export function AdvancedFeatures({ userRole }: { userRole: UserRole }) {
                   {feat.auditLoggable ? "Audit Log" : "Backend Req."}
                 </span>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -478,12 +488,17 @@ export function AdvancedFeatures({ userRole }: { userRole: UserRole }) {
             className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedFeature.name}
               initial={{ scale: 0.95, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.95, y: 20 }}
               className="w-full max-w-md bg-[#0C0C0C] border border-[#333] rounded-md p-6 relative shadow-2xl"
             >
               <button
+                type="button"
+                aria-label="Close module dialog"
                 onClick={() => setIsModalOpen(false)}
                 className="absolute top-4 right-4 text-white/40 hover:text-white transition-colors"
               >

@@ -4,6 +4,7 @@ import { X, Image as ImageIcon, Check } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { sanitizeExternalUrl } from "../utils/security";
+import { mapFirestoreActionError } from "../utils/support";
 
 interface AvatarModalProps {
   isOpen: boolean;
@@ -49,6 +50,15 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
     }
   }, [isOpen, user?.profilePicture]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [isOpen, onClose]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanUrl = sanitizeExternalUrl(avatarUrl);
@@ -62,7 +72,7 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
       addToast("Profile avatar updated successfully.", "success");
       onClose();
     } catch (err) {
-      addToast(err instanceof Error ? err.message : "Failed to update avatar.", "error");
+      addToast(mapFirestoreActionError(err, "Failed to update avatar."), "error");
     } finally {
       setSubmitting(false);
     }
@@ -78,6 +88,9 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
           className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
         >
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Change profile avatar"
             initial={{ scale: 0.95, y: 20 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.95, y: 20 }}
@@ -86,6 +99,8 @@ export function AvatarModal({ isOpen, onClose }: AvatarModalProps) {
             <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-60"></div>
 
             <button
+              type="button"
+              aria-label="Close avatar modal"
               onClick={onClose}
               className="absolute top-5 right-5 text-white/40 hover:text-white transition-colors"
             >

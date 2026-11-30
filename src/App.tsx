@@ -27,6 +27,7 @@ import {
   buildTicketSummaryFilename,
   buildTicketSummaryJson,
   getTicketStatusBadgeStyle,
+  mapFirestoreActionError,
   mapFirestoreTicketError,
   splitHighlightSegments,
 } from "./utils/support";
@@ -109,77 +110,6 @@ function VortexText({ text }: { text: string }) {
   );
 }
 
-function ExponentialCounter({
-  target,
-  suffix,
-}: {
-  target: number;
-  suffix: string;
-}) {
-  const [count, setCount] = useState(0);
-  const ref = useRef(null);
-  const isInView = useInView(ref, { once: true });
-
-  useEffect(() => {
-    if (!isInView) return;
-
-    let startTimestamp: number | null = null;
-    const duration = 2500; // 2.5 seconds
-
-    const step = (timestamp: number) => {
-      if (!startTimestamp) startTimestamp = timestamp;
-      const progress = Math.min((timestamp - startTimestamp) / duration, 1);
-
-      // easeOutExpo
-      const easeProgress = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
-
-      const currentCount = Math.floor(easeProgress * target);
-      setCount(currentCount);
-
-      if (progress < 1) {
-        window.requestAnimationFrame(step);
-      } else {
-        setCount(target);
-      }
-    };
-
-    window.requestAnimationFrame(step);
-  }, [isInView, target]);
-
-  if (count === target) {
-    return (
-      <span ref={ref}>
-        {target >= 1000 ? `${Math.floor(target / 1000)}K` : target}
-        {suffix}
-      </span>
-    );
-  }
-
-  return (
-    <span ref={ref} className="tabular-nums font-mono">
-      {count.toLocaleString()}
-    </span>
-  );
-}
-
-function AnimatedStat({ text }: { text: string }) {
-  // Check if it's "50K+"
-  if (text === "50K+") return <ExponentialCounter target={50000} suffix="+" />;
-  // Check if it's "3"
-  if (text === "3") return <ExponentialCounter target={3} suffix="" />;
-
-  // For normal text like "<2h" or "N:H"
-  return (
-    <motion.span
-      initial={{ opacity: 0, filter: "blur(5px)" }}
-      whileInView={{ opacity: 1, filter: "blur(0px)" }}
-      viewport={{ once: true }}
-      transition={{ duration: 1 }}
-    >
-      {text}
-    </motion.span>
-  );
-}
 
 
 export default function App() {
@@ -210,17 +140,18 @@ export default function App() {
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
         className="h-20 px-4 sm:px-8 flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-xl sticky top-0 z-50 transition-colors duration-500"
       >
-        <motion.div
+        <motion.button
+          type="button"
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
-          className="flex items-center gap-3 cursor-pointer group shrink-0"
+          className="flex items-center gap-3 cursor-pointer group shrink-0 text-left"
           onClick={() => setView("home")}
         >
           <div className="w-3 h-3 bg-[var(--accent)] rounded-full shrink-0 shadow-[0_0_10px_var(--accent)] group-hover:shadow-[0_0_15px_var(--accent)] transition-shadow duration-500"></div>
           <h1 className="text-xs font-bold tracking-[0.2em] sm:tracking-[0.35em] uppercase text-[var(--accent)] group-hover:text-white transition-colors duration-500 whitespace-nowrap">
             XPR Studio
           </h1>
-        </motion.div>
+        </motion.button>
 
         <Navigation currentView={view} onNavigate={setView} />
 
@@ -228,14 +159,19 @@ export default function App() {
           {user ? (
             <div className="flex items-center gap-1.5 sm:gap-3">
               {user.profilePicture && (
-                <img
+                <button
+                  type="button"
                   onClick={() => setIsAvatarModalOpen(true)}
-                  style={{ cursor: "pointer" }}
                   title="Change Profile Picture"
-                  src={user.profilePicture}
-                  alt="Profile"
-                  className="hidden sm:block w-8 h-8 rounded-full border border-[#333] hover:border-[#D4AF37] transition-colors shrink-0 object-cover"
-                />
+                  aria-label="Change Profile Picture"
+                  className="hidden sm:block rounded-full shrink-0"
+                >
+                  <img
+                    src={user.profilePicture}
+                    alt="Profile"
+                    className="w-8 h-8 rounded-full border border-[#333] hover:border-[#D4AF37] transition-colors object-cover"
+                  />
+                </button>
               )}
               <span className="text-[10px] uppercase tracking-[0.1em] text-white/70 hidden 2xl:inline-block max-w-[140px] truncate">
                 {user.name} ({UserRole[user.role]})
@@ -305,7 +241,7 @@ export default function App() {
               case "admin":
                 return <AdminPanel key="admin" />;
               case "projects":
-                return <ProjectsPage key="projects" />;
+                return <ProjectsPage key="projects" onNavigate={setView} />;
               case "about":
                 return <AboutPage key="about" />;
               case "community":
@@ -594,7 +530,10 @@ function NewsletterForm() {
       setEmail("");
     } catch (err) {
       addToast(
-        err instanceof Error ? err.message : "Could not save subscription. Check Firestore permissions.",
+        mapFirestoreActionError(
+          err,
+          "Could not save subscription. Check Firestore permissions."
+        ),
         "error"
       );
     } finally {
@@ -631,7 +570,7 @@ function NewsletterForm() {
 }
 
 function LandingPage({ onNavigate }: { onNavigate: (view: string) => void; key?: React.Key; }) {
-  const { hero, stats, about, experiences } = CMS_DATA;
+  const { hero } = CMS_DATA;
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -1056,9 +995,10 @@ function SupportPortal({
                 )}
               </div>
             ) : (
-              <div
+              <button
+                type="button"
                 onClick={onOpenLogin}
-                className="flex flex-col items-center justify-center h-48 text-center border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] transition-colors duration-500 group cursor-pointer"
+                className="flex flex-col items-center justify-center h-48 w-full text-center border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] transition-colors duration-500 group cursor-pointer"
               >
                 <span className="text-[10px] uppercase tracking-[0.2em] opacity-40 mb-3 group-hover:opacity-60 transition-opacity duration-500 group-hover:text-[var(--accent)]">
                   Please sign in
@@ -1066,7 +1006,7 @@ function SupportPortal({
                 <span className="text-[10px] opacity-30 leading-relaxed group-hover:opacity-50 transition-opacity duration-500">
                   Sign in to view your tickets
                 </span>
-              </div>
+              </button>
             )}
           </motion.div>
         </div>
@@ -1165,7 +1105,7 @@ function TicketModal({
       onClose();
     } catch (err) {
       addToast(
-        err instanceof Error ? err.message : "Failed to submit ticket to Firestore.",
+        mapFirestoreActionError(err, "Failed to submit ticket to Firestore."),
         "error"
       );
     } finally {

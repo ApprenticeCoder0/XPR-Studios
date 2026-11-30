@@ -287,7 +287,7 @@ service cloud.firestore {
       allow get: if isValidId(ticketId) && isSignedIn() && (
         isOwner(existing().authorId) || isStaff()
       );
-      allow list: if isSignedIn() && resource.data.authorId == request.auth.uid;
+      allow list: if isSignedIn() && (resource.data.authorId == request.auth.uid || isStaff());
       allow create: if isValidId(ticketId) &&
         isSignedIn() &&
         isValidTicket(incoming()) &&
@@ -354,7 +354,7 @@ service cloud.firestore {
       allow get: if isValidId(appealId) && isSignedIn() && (
         isOwner(existing().authorId) || isStaff()
       );
-      allow list: if isSignedIn() && resource.data.authorId == request.auth.uid;
+      allow list: if isSignedIn() && (resource.data.authorId == request.auth.uid || isStaff());
       allow create: if isValidId(appealId) &&
         isSignedIn() &&
         isValidBanAppeal(incoming()) &&
@@ -418,7 +418,7 @@ service cloud.firestore {
 
     match /audit_logs/{logId} {
       allow get: if isValidId(logId) && isStaff();
-      allow list: if false;
+      allow list: if isStaff();
       allow create: if isValidId(logId) &&
         isStaff() &&
         isValidAuditLog(incoming()) &&

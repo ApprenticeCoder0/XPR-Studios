@@ -6,6 +6,7 @@ import {
   buildTicketSummaryJson,
   buildTicketSummaryFilename,
   mapFirestoreTicketError,
+  mapFirestoreActionError,
 } from "./support.ts";
 import {
   isValidThemeId,
@@ -101,4 +102,20 @@ test("mapFirestoreTicketError surfaces actionable cause for index, API, permissi
   assert.match(mapFirestoreTicketError(new Error("Cloud Firestore API has not been used (SERVICE_DISABLED)")), /disabled/i);
   assert.match(mapFirestoreTicketError(new Error("Missing or insufficient permissions")), /permission-denied/i);
   assert.match(mapFirestoreTicketError(new Error("Failed to get document because the client is offline")), /offline/i);
+});
+
+test("mapFirestoreActionError unwraps JSON error payloads into human-readable messages", () => {
+  const jsonErr = new Error(
+    JSON.stringify({
+      error: "Missing or insufficient permissions.",
+      operationType: "update",
+      path: "tickets/abc",
+      authInfo: { userId: "u1", email: "hidden@example.com" },
+    })
+  );
+  const mapped = mapFirestoreActionError(jsonErr, "Fallback error");
+  assert.match(mapped, /Permission denied/i);
+  assert.doesNotMatch(mapped, /hidden@example\.com/);
+
+  assert.equal(mapFirestoreActionError(new Error("Invalid Ticket ID format."), "Fallback error"), "Invalid Ticket ID format.");
 });

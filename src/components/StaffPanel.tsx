@@ -10,7 +10,6 @@ import {
   FileText,
   Cpu,
   Map,
-  Info,
   AlertTriangle,
 } from "lucide-react";
 import { LiveMap } from "./LiveMap";
@@ -19,10 +18,16 @@ import { AdvancedFeatures } from "./AdvancedFeatures";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import {
+  getTicketStatusBadgeStyle,
+  mapFirestoreActionError,
+  mapFirestoreTicketError,
+} from "../utils/support";
+import {
   fetchTicketById,
-  subscribeToMyTickets,
+  subscribeToStaffTickets,
   updateTicketStatus,
   recordAuditLog,
+  subscribeToAuditLogs,
   subscribeToBans,
   fetchSiteConfig,
 } from "../firebase";
@@ -33,6 +38,7 @@ import {
   TicketSituation,
   BanRecord,
   SiteConfig,
+  AuditLogRecord,
 } from "../types";
 
 interface SessionActionEntry {
@@ -143,13 +149,13 @@ export function StaffPanel() {
                 setSelectedTicket(null);
               }}
               icon={FileText}
-              label="Ticket Lookup"
+              label="Ticket Queue"
             />
             <TabButton
               active={activeTab === "action_log"}
               onClick={() => setActiveTab("action_log")}
               icon={Clock}
-              label="Session Action Log"
+              label="Audit & Session Log"
             />
             {user.role >= UserRole.STAFF_INITIATE && (
               <TabButton
@@ -290,7 +296,11 @@ function TicketCenter({
   const { addToast } = useToast();
   const [lookupId, setLookupId] = useState("");
   const [searching, setSearching] = useState(false);
-  const [myTickets, setMyTickets] = useState<Ticket[]>([]);
+  const [queueTickets, setQueueTickets] = useState<Ticket[]>([]);
+  const [loadingQueue, setLoadingQueue] = useState(false);
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const [queueSearch, setQueueSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [responseText, setResponseText] = useState("");
   const [nextSituation, setNextSituation] = useState<TicketSituation>(
     TicketSituation.COMMUNICATION_PHASE
@@ -300,15 +310,39 @@ function TicketCenter({
 
   useEffect(() => {
     if (!user || !isFirebaseBacked) {
-      setMyTickets([]);
+      setQueueTickets([]);
+      setQueueError(null);
+      setLoadingQueue(false);
       return;
     }
-    const unsub = subscribeToMyTickets(
-      user.id,
-      (list) => setMyTickets(list),
-      () => {}
+
+    let settled = false;
+    setLoadingQueue(true);
+    setQueueError(null);
+
+    const timer = window.setTimeout(() => {
+      if (!settled) setLoadingQueue(false);
+    }, 8000);
+
+    const unsub = subscribeToStaffTickets(
+      (list) => {
+        settled = true;
+        window.clearTimeout(timer);
+        setQueueTickets(list);
+        setQueueError(null);
+        setLoadingQueue(false);
+      },
+      (err) => {
+        settled = true;
+        window.clearTimeout(timer);
+        setQueueError(mapFirestoreTicketError(err));
+        setLoadingQueue(false);
+      }
     );
-    return () => unsub();
+    return () => {
+      window.clearTimeout(timer);
+      unsub();
+    };
   }, [user, isFirebaseBacked]);
 
   useEffect(() => {
@@ -336,7 +370,7 @@ function TicketCenter({
       }
     } catch (err) {
       addToast(
-        err instanceof Error ? err.message : "Failed to look up ticket (permission or network error).",
+        mapFirestoreActionError(err, "Failed to look up ticket (permission or network error)."),
         "error"
       );
     } finally {
@@ -376,7 +410,7 @@ function TicketCenter({
       addToast("Ticket updated in Firestore.", "success");
     } catch (err) {
       addToast(
-        err instanceof Error ? err.message : "Permission denied or ticket locked.",
+        mapFirestoreActionError(err, "Permission denied or ticket locked."),
         "error"
       );
     } finally {
@@ -486,25 +520,49 @@ function TicketCenter({
     );
   }
 
+  const normalizedSearch = queueSearch.trim().toLowerCase();
+  const filteredQueue = queueTickets.filter((t) => {
+    const matchesSearch =
+      !normalizedSearch ||
+      t.title.toLowerCase().includes(normalizedSearch) ||
+      t.id.toLowerCase().includes(normalizedSearch) ||
+      t.category.toLowerCase().includes(normalizedSearch) ||
+      t.authorId.toLowerCase().includes(normalizedSearch);
+    const matchesStatus = statusFilter === "All" || t.situation === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const openCount = queueTickets.filter(
+    (t) => t.situation !== TicketSituation.RESOLVED
+  ).length;
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="flex flex-col h-full gap-6"
+      className="flex flex-col h-full gap-5"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h3 className="text-lg font-serif italic text-white/90">
-            Firestore Ticket Lookup
+            Support Ticket Queue &amp; Lookup
           </h3>
           <p className="text-xs text-white/50 font-mono mt-1">
-            Fetch any ticket directly by Firestore Document ID for official response & triage.
+            Live Firestore ticket queue for verified Staff, plus direct ID triage.
           </p>
+        </div>
+        <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider">
+          <span className="px-2.5 py-1 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
+            {openCount} Active
+          </span>
+          <span className="px-2.5 py-1 rounded bg-white/5 text-white/60 border border-[#222]">
+            {queueTickets.length} Total
+          </span>
         </div>
       </div>
 
-      <form onSubmit={handleLookup} className="flex gap-3">
+      <form onSubmit={handleLookup} className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1 relative">
           <Search
             size={14}
@@ -514,7 +572,7 @@ function TicketCenter({
             type="text"
             value={lookupId}
             onChange={(e) => setLookupId(e.target.value)}
-            placeholder="Enter exact Firestore Ticket ID..."
+            placeholder="Jump directly to exact Firestore Ticket ID..."
             className="w-full bg-black border border-[#333] rounded-md pl-9 pr-3 py-2.5 text-xs text-white outline-none focus:border-[#D4AF37] transition-colors font-mono"
           />
         </div>
@@ -523,47 +581,93 @@ function TicketCenter({
           disabled={searching}
           className="px-5 py-2.5 bg-[#D4AF37] text-black text-[10px] uppercase tracking-widest font-bold rounded-md hover:bg-[#c5a230] transition-colors disabled:opacity-50"
         >
-          {searching ? "Loading..." : "Lookup Ticket"}
+          {searching ? "Loading..." : "Lookup by ID"}
         </button>
       </form>
 
-      <div className="bg-[#111] border border-[#222] rounded-md p-4 flex items-start gap-3 text-xs text-white/60 leading-relaxed">
-        <Info size={16} className="text-[#D4AF37] shrink-0 mt-0.5" />
-        <div>
-          <span className="text-white/90 font-medium block mb-1">
-            Collection Listing Isolation Active
-          </span>
-          For data privacy under <code className="text-white/80">firestore.rules</code>, global cross-user <code className="text-white/80">tickets</code> listing requires a dedicated Staff Queue Cloud Function / Admin index. Staff with a valid Firebase role can inspect and update any specific ticket by its exact Ticket ID above.
-        </div>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <input
+          type="text"
+          value={queueSearch}
+          onChange={(e) => setQueueSearch(e.target.value)}
+          placeholder="Filter queue by title, ID, category, or author UID..."
+          aria-label="Filter support ticket queue"
+          className="flex-1 bg-[#111] border border-[#222] rounded-md px-3.5 py-2 text-xs text-white outline-none focus:border-[#D4AF37] transition-colors"
+        />
+        <select
+          aria-label="Filter queue by status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="bg-[#111] border border-[#222] rounded-md px-3 py-2 text-xs text-white outline-none focus:border-[#D4AF37]"
+        >
+          <option value="All">All Statuses</option>
+          {Object.values(TicketSituation).map((status) => (
+            <option key={status} value={status}>
+              {status}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-hidden flex flex-col">
-        <div className="p-3 bg-[#1a1a1a] border-b border-[#222] text-[10px] uppercase tracking-widest text-white/50 font-mono">
-          Your Own Submitted Tickets ({myTickets.length})
+        <div className="p-3 bg-[#1a1a1a] border-b border-[#222] flex items-center justify-between text-[10px] uppercase tracking-widest text-white/50 font-mono">
+          <span>All Submitted Tickets ({filteredQueue.length})</span>
+          <span>Newest First</span>
         </div>
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
-          {myTickets.length === 0 ? (
-            <p className="text-xs text-white/40 font-mono p-4 text-center">
-              No personal tickets found for your current Firebase UID.
+        <div className="flex-1 overflow-y-auto p-3 space-y-2 max-h-[380px] custom-scrollbar">
+          {!isFirebaseBacked ? (
+            <p className="text-xs text-yellow-400/80 font-mono p-4 text-center">
+              Dev Preview session active — sign in with an authorized Firebase Staff account (/roles/&#123;uid&#125; &ge; 3) to load the live Firestore queue.
+            </p>
+          ) : queueError ? (
+            <div className="p-4 border border-red-500/30 bg-red-500/10 rounded text-xs text-red-300 font-mono leading-relaxed">
+              {queueError}
+            </div>
+          ) : loadingQueue ? (
+            <div className="space-y-2">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="p-3 border border-[#222] bg-black/50 rounded animate-pulse space-y-2"
+                >
+                  <div className="h-3.5 bg-white/10 rounded w-2/3" />
+                  <div className="h-2.5 bg-white/5 rounded w-1/3" />
+                </div>
+              ))}
+            </div>
+          ) : filteredQueue.length === 0 ? (
+            <p className="text-xs text-white/40 font-mono p-6 text-center">
+              {queueSearch.trim() || statusFilter !== "All"
+                ? "No tickets match the current queue filters."
+                : "No support tickets have been submitted in Firestore yet."}
             </p>
           ) : (
-            myTickets.map((t) => (
-              <div
-                key={t.id}
-                onClick={() => setSelectedTicket(t)}
-                className="p-3 border border-[#222] bg-black/50 hover:border-[#D4AF37]/50 rounded cursor-pointer flex items-center justify-between transition-colors"
-              >
-                <div>
-                  <h4 className="text-sm font-medium text-white/85">{t.title}</h4>
-                  <span className="text-[10px] font-mono text-white/40">
-                    {t.id} • {t.category}
+            filteredQueue.map((t) => {
+              const badge = getTicketStatusBadgeStyle(t.situation);
+              return (
+                <button
+                  type="button"
+                  key={t.id}
+                  onClick={() => setSelectedTicket(t)}
+                  className="w-full text-left p-3.5 border border-[#222] bg-black/50 hover:border-[#D4AF37]/50 rounded flex items-center justify-between gap-4 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-medium text-white/90 truncate">
+                      {t.title}
+                    </h4>
+                    <span className="text-[10px] font-mono text-white/40 block truncate mt-0.5">
+                      #{t.id.slice(-6).toUpperCase()} • {t.category} • UID {t.authorId.slice(0, 10)}
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full border shrink-0 font-mono ${badge.badgeClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
+                    {badge.label}
                   </span>
-                </div>
-                <span className="text-[10px] uppercase tracking-wider px-2 py-1 rounded bg-white/5 border border-white/10 text-white/60">
-                  {t.situation}
-                </span>
-              </div>
-            ))
+                </button>
+              );
+            })
           )}
         </div>
       </div>
@@ -643,6 +747,28 @@ function StaffOverview() {
 }
 
 function TicketActionLog({ entries }: { entries: SessionActionEntry[]; key?: React.Key }) {
+  const { user, isFirebaseBacked } = useAuth();
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user || !isFirebaseBacked) {
+      setAuditLogs([]);
+      setAuditError(null);
+      return;
+    }
+    const unsub = subscribeToAuditLogs(
+      (logs) => {
+        setAuditLogs(logs);
+        setAuditError(null);
+      },
+      (err) => {
+        setAuditError(mapFirestoreActionError(err, "Unable to load audit_logs from Firestore."));
+      }
+    );
+    return () => unsub();
+  }, [user, isFirebaseBacked]);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -652,32 +778,55 @@ function TicketActionLog({ entries }: { entries: SessionActionEntry[]; key?: Rea
     >
       <div>
         <h3 className="text-lg font-serif italic text-white/90">
-          Session Action Log
+          Audit &amp; Session Action Log
         </h3>
         <p className="text-xs text-white/50 font-mono mt-1">
-          Displays real actions performed in your current browser session. Global historical <code className="text-white/80">audit_logs</code> listing requires an Admin SDK backend index.
+          Live Firestore <code className="text-white/80">audit_logs</code> stream paired with your current session activity.
         </p>
       </div>
 
-      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-y-auto p-4 space-y-2">
-        {entries.length === 0 ? (
+      {auditError && (
+        <div className="p-3 border border-red-500/30 bg-red-500/10 rounded text-xs text-red-300 font-mono">
+          {auditError}
+        </div>
+      )}
+
+      <div className="flex-1 border border-[#222] bg-[#111] rounded-md overflow-y-auto p-4 space-y-2 max-h-[480px] custom-scrollbar">
+        {auditLogs.length === 0 && entries.length === 0 ? (
           <p className="text-xs text-white/40 font-mono text-center py-8">
-            No staff operations recorded in this session yet.
+            No audit operations recorded yet.
           </p>
         ) : (
-          entries.map((entry) => (
-            <div
-              key={entry.id}
-              className="p-3 border border-[#222] bg-black/50 rounded flex items-center justify-between text-xs font-mono"
-            >
-              <div>
-                <span className="text-[#D4AF37] mr-2">[{entry.time}]</span>
-                <span className="text-white/85">{entry.action}</span>
-                <span className="text-white/40 ml-2">({entry.target})</span>
+          <>
+            {auditLogs.map((entry) => (
+              <div
+                key={entry.id}
+                className="p-3 border border-[#222] bg-black/60 rounded flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono"
+              >
+                <div>
+                  <span className="text-[#D4AF37] mr-2">[{entry.action}]</span>
+                  <span className="text-white/85">{entry.details}</span>
+                  <span className="text-white/40 ml-2">({entry.target})</span>
+                </div>
+                <span className="text-white/45 whitespace-nowrap">
+                  {entry.actorName} • {new Date(entry.createdAt).toLocaleString()}
+                </span>
               </div>
-              <span className="text-white/50">{entry.actor}</span>
-            </div>
-          ))
+            ))}
+            {entries.map((entry) => (
+              <div
+                key={entry.id}
+                className="p-3 border border-[#222] bg-black/40 rounded flex items-center justify-between text-xs font-mono"
+              >
+                <div>
+                  <span className="text-[#D4AF37] mr-2">[{entry.time}]</span>
+                  <span className="text-white/85">{entry.action}</span>
+                  <span className="text-white/40 ml-2">({entry.target})</span>
+                </div>
+                <span className="text-white/50">{entry.actor}</span>
+              </div>
+            ))}
+          </>
         )}
       </div>
     </motion.div>

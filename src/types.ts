@@ -103,3 +103,13 @@ export interface SiteConfig {
   siteAccentColor?: string;
   siteBackdrop?: string;
 }
+
+export interface AuditLogRecord {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  target: string;
+  details: string;
+  createdAt: string;
+}

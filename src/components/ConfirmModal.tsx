@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { AlertTriangle, X } from "lucide-react";
 
@@ -22,6 +22,8 @@ export function ConfirmModal({
   countdownSeconds?: number;
 }) {
   const [countdown, setCountdown] = useState(countdownSeconds);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) {
@@ -30,11 +32,11 @@ export function ConfirmModal({
     }
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [isOpen, countdownSeconds, onClose]);
+  }, [isOpen, countdownSeconds]);
 
   useEffect(() => {
     if (!isOpen || countdown <= 0) return;

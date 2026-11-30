@@ -55,3 +55,20 @@ test("SiteConfig enforces valid siteTheme, siteAccentColor hex, and siteBackdrop
   assert.match(rules, /'siteBackdrop'/);
   assert.match(rules, /data\.siteBackdrop in \['grid', 'ambient', 'solid'\]/);
 });
+
+test("Tickets, ban appeals, and audit logs permit Staff/Admin list access without opening scanning to regular users", () => {
+  const ticketsBlock = rules.slice(rules.indexOf("match /tickets/"), rules.indexOf("match /bans/"));
+  assert.match(
+    ticketsBlock,
+    /allow list: if isSignedIn\(\) && \(resource\.data\.authorId == request\.auth\.uid \|\| isStaff\(\)\);/
+  );
+
+  const appealsBlock = rules.slice(rules.indexOf("match /ban_appeals/"), rules.indexOf("match /newsletter_subscribers/"));
+  assert.match(
+    appealsBlock,
+    /allow list: if isSignedIn\(\) && \(resource\.data\.authorId == request\.auth\.uid \|\| isStaff\(\)\);/
+  );
+
+  const auditBlock = rules.slice(rules.indexOf("match /audit_logs/"));
+  assert.match(auditBlock, /allow list: if isStaff\(\);/);
+});

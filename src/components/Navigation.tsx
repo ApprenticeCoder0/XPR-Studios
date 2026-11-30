@@ -38,11 +38,21 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Don't trigger if user is typing or holding modifier keys
+      if (
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
 
       if (e.key === "m" || e.key === "M") {
-        setIsOpen(prev => !prev);
+        setIsOpen((prev) => !prev);
       }
       if (e.key === "Escape") {
         setIsOpen(false);
@@ -90,11 +100,12 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
 
       <button
         type="button"
-        aria-label="Toggle navigation menu"
+        aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={isOpen}
         className="lg:hidden text-white/80 hover:text-[var(--accent)] transition-colors p-2"
         onClick={() => setIsOpen(!isOpen)}
       >
-        <Menu size={22} />
+        {isOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
 
       <AnimatePresence>
