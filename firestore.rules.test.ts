@@ -48,3 +48,10 @@ test("Dirty Dozen invariants: ID validation, strict hasOnly keys, immutable crea
   assert.match(rules, /get\(\/databases\/\$\(database\)\/documents\/bans\/\$\(incoming\(\)\.banId\)\)\.data\.appealable == true/);
   assert.match(rules, /match \/audit_logs\/\{logId\}[\s\S]*allow update, delete: if false;/);
 });
+
+test("SiteConfig enforces valid siteTheme, siteAccentColor hex, and siteBackdrop values", () => {
+  assert.match(rules, /'siteTheme'/);
+  assert.match(rules, /'siteAccentColor'/);
+  assert.match(rules, /'siteBackdrop'/);
+  assert.match(rules, /data\.siteBackdrop in \['grid', 'ambient', 'solid'\]/);
+});

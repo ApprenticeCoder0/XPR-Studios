@@ -8,6 +8,7 @@ import { sanitizeExternalUrl } from "../utils/security";
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  isFirebaseBacked: boolean;
   loginTestUser: (role: UserRole, roleName: string) => void;
   logout: () => Promise<void>;
   updateProfilePicture: (url: string) => Promise<void>;
@@ -69,7 +70,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       role,
       isTestSession: true,
       profilePicture:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
+        "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=200&auto=format&fit=crop&q=80",
     });
   };
 
@@ -108,6 +109,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       value={{
         user,
         loading,
+        isFirebaseBacked: Boolean(user && !user.isTestSession),
         loginTestUser,
         logout,
         updateProfilePicture,

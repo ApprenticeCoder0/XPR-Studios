@@ -17,8 +17,14 @@
     --ink: #EDEAE2;
     --ink-muted: #9C9990;
     --ink-subtle: #68665F;
-    --brass: #C4A048;
-    --brass-hover: #D4B25C;
+    --brass: #D4AF37;
+    --brass-hover: #E5C454;
+    --accent: #D4AF37;
+    --accent-hover: #E5C454;
+    --accent-soft: rgba(212, 175, 55, 0.14);
+    --grid-color: rgba(237, 234, 226, 0.35);
+    --glow-primary: rgba(212, 175, 55, 0.06);
+    --glow-secondary: rgba(94, 107, 80, 0.05);
     --olive: #5E6B50;
     --crimson: #C94A4A;
   }
@@ -40,7 +46,7 @@
   }
 
   ::selection {
-    background-color: rgba(196, 160, 72, 0.28);
+    background-color: var(--accent-soft);
     color: #ffffff;
   }
 

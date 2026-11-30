@@ -26,6 +26,16 @@ import { AdvancedFeatures } from "./AdvancedFeatures";
 import { useAuth } from "../contexts/AuthContext";
 import { useServer } from "../contexts/ServerContext";
 import { useToast } from "../contexts/ToastContext";
+import { useTheme } from "../contexts/ThemeContext";
+import {
+  BackdropStyle,
+  SITE_THEMES,
+  SiteThemeId,
+  THEME_PRESET_LIST,
+  isValidBackdropStyle,
+  isValidThemeId,
+  sanitizeHexColor,
+} from "../utils/theme";
 import {
   fetchTicketById,
   subscribeToMyTickets,
@@ -793,10 +803,12 @@ function ContentManager() {
   const { addToast } = useToast();
   const { addSystemLog } = React.useContext(AdminContext);
   const { ads, setAds } = useServer();
+  const { setPreviewGlobalTheme } = useTheme();
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadingConfig, setLoadingConfig] = useState(true);
+  const [previewLive, setPreviewLive] = useState(false);
   const [config, setConfig] = useState<SiteConfig>({
     maintenanceMode: false,
     maxPlayers: 1000,
@@ -804,6 +816,9 @@ function ContentManager() {
     serverLocked: false,
     whitelistEnforced: true,
     globalChatMute: false,
+    siteTheme: "obsidian",
+    siteAccentColor: undefined,
+    siteBackdrop: "grid",
   });
 
   useEffect(() => {
@@ -812,6 +827,22 @@ function ContentManager() {
       setLoadingConfig(false);
     });
   }, []);
+
+  useEffect(() => {
+    if (!previewLive) {
+      setPreviewGlobalTheme(null);
+      return;
+    }
+    setPreviewGlobalTheme({
+      themeId: isValidThemeId(config.siteTheme) ? config.siteTheme : "obsidian",
+      accentColor: sanitizeHexColor(config.siteAccentColor),
+      backdropStyle: isValidBackdropStyle(config.siteBackdrop) ? config.siteBackdrop : "grid",
+    });
+  }, [previewLive, config.siteTheme, config.siteAccentColor, config.siteBackdrop, setPreviewGlobalTheme]);
+
+  useEffect(() => {
+    return () => setPreviewGlobalTheme(null);
+  }, [setPreviewGlobalTheme]);
 
   const handleAddAd = () => {
     setAds([
@@ -848,8 +879,9 @@ function ContentManager() {
         actorName: user.name,
         action: "SITE_CONFIG_UPDATE",
         target: "site_config/public_settings",
-        details: `maintenanceMode=${config.maintenanceMode}, maxPlayers=${config.maxPlayers}, multiplier=${config.globalMultiplier}`,
+        details: `maintenanceMode=${config.maintenanceMode}, maxPlayers=${config.maxPlayers}, multiplier=${config.globalMultiplier}, theme=${config.siteTheme || "obsidian"}, backdrop=${config.siteBackdrop || "grid"}`,
       });
+      setPreviewLive(false);
       addSystemLog("SUCCESS", "Updated site_config/public_settings in Firestore.");
       addToast("Global site configuration saved to Firestore.", "success");
     } catch (err) {
@@ -979,6 +1011,127 @@ function ContentManager() {
               }
               className="bg-black border border-[#333] rounded px-4 py-2 text-sm text-white w-full focus:border-red-500/50 outline-none transition-colors"
             />
+          </div>
+
+          <div className="border-t border-[#222] pt-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-[10px] uppercase tracking-widest text-[#D4AF37] font-mono">
+                  Global Website Theme &amp; Backdrop
+                </h4>
+                <p className="text-[10px] text-white/40 mt-0.5">
+                  Sets default site color &amp; backdrop for all visitors.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewLive((prev) => !prev)}
+                className={`text-[9px] uppercase tracking-wider px-2.5 py-1 rounded border transition-colors ${
+                  previewLive
+                    ? "bg-[#D4AF37]/20 border-[#D4AF37] text-[#D4AF37]"
+                    : "border-[#333] text-white/60 hover:text-white"
+                }`}
+              >
+                {previewLive ? "Previewing Live" : "Live Preview"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {THEME_PRESET_LIST.map((preset) => {
+                const active = (config.siteTheme || "obsidian") === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      setConfig({
+                        ...config,
+                        siteTheme: preset.id as SiteThemeId,
+                        siteAccentColor: undefined,
+                      })
+                    }
+                    className={`flex items-center gap-2.5 p-2.5 rounded border text-left transition-colors ${
+                      active
+                        ? "border-[#D4AF37] bg-white/5 text-white"
+                        : "border-[#222] bg-black/40 text-white/60 hover:text-white"
+                    }`}
+                  >
+                    <span
+                      className="w-5 h-5 rounded border border-white/15 shrink-0 flex items-center justify-center"
+                      style={{ backgroundColor: preset.bg }}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: preset.accent }}
+                      />
+                    </span>
+                    <span className="text-[11px] font-medium truncate">
+                      {preset.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(["grid", "ambient", "solid"] as BackdropStyle[]).map((style) => {
+                const active = (config.siteBackdrop || "grid") === style;
+                return (
+                  <button
+                    key={style}
+                    type="button"
+                    onClick={() => setConfig({ ...config, siteBackdrop: style })}
+                    className={`px-3 py-2 rounded border text-[10px] uppercase tracking-wider font-mono transition-colors ${
+                      active
+                        ? "border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]"
+                        : "border-[#222] bg-black/40 text-white/55 hover:text-white"
+                    }`}
+                  >
+                    {style}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <label
+                  htmlFor="admin-global-accent"
+                  className="text-[10px] uppercase tracking-widest text-white/60 font-mono"
+                >
+                  Global Accent
+                </label>
+                <input
+                  id="admin-global-accent"
+                  type="color"
+                  value={
+                    sanitizeHexColor(config.siteAccentColor) ||
+                    SITE_THEMES[
+                      isValidThemeId(config.siteTheme) ? config.siteTheme : "obsidian"
+                    ].accent
+                  }
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      siteAccentColor: e.target.value.toUpperCase(),
+                    })
+                  }
+                  className="w-7 h-7 rounded cursor-pointer bg-transparent border border-[#333]"
+                />
+                <span className="text-[11px] font-mono text-white/70">
+                  {sanitizeHexColor(config.siteAccentColor) || "Preset Default"}
+                </span>
+              </div>
+              {config.siteAccentColor && (
+                <button
+                  type="button"
+                  onClick={() => setConfig({ ...config, siteAccentColor: undefined })}
+                  className="text-[10px] text-white/50 hover:text-white underline"
+                >
+                  Clear custom
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

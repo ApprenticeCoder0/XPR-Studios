@@ -99,4 +99,7 @@ export interface SiteConfig {
   serverLocked: boolean;
   whitelistEnforced: boolean;
   globalChatMute: boolean;
+  siteTheme?: string;
+  siteAccentColor?: string;
+  siteBackdrop?: string;
 }

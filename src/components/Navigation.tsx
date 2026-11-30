@@ -66,13 +66,13 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
               whileTap={{ scale: 0.95 }}
               className={`flex items-center gap-1.5 transition-all duration-300 relative whitespace-nowrap ${
                 isActive
-                  ? "text-[#D4AF37] font-bold"
+                  ? "text-[var(--accent)] font-bold"
                   : "text-white/60 hover:text-white/90 font-medium"
               }`}
             >
               <Icon
                 size={14}
-                className={isActive ? "text-[#D4AF37]" : "opacity-70"}
+                className={isActive ? "text-[var(--accent)]" : "opacity-70"}
               />
               <span className="text-[10px] tracking-[0.16em] uppercase">
                 {item.label}
@@ -80,7 +80,7 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
               {isActive && (
                 <motion.div
                   layoutId="navIndicator"
-                  className="absolute -bottom-6 left-0 right-0 h-[2px] bg-[#D4AF37] shadow-[0_0_10px_#D4AF37]"
+                  className="absolute -bottom-6 left-0 right-0 h-[2px] bg-[var(--accent)] shadow-[0_0_10px_var(--accent)]"
                 />
               )}
             </motion.button>
@@ -91,7 +91,7 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
       <button
         type="button"
         aria-label="Toggle navigation menu"
-        className="lg:hidden text-white/80 hover:text-[#D4AF37] transition-colors p-2"
+        className="lg:hidden text-white/80 hover:text-[var(--accent)] transition-colors p-2"
         onClick={() => setIsOpen(!isOpen)}
       >
         <Menu size={22} />
@@ -103,7 +103,7 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="absolute top-20 left-0 w-full bg-[#0C0C0C]/95 backdrop-blur-xl border-b border-[#1A1A1A] flex flex-col py-4 z-40 shadow-2xl lg:hidden"
+            className="absolute top-20 left-0 w-full bg-[var(--bg)]/95 backdrop-blur-xl border-b border-[var(--border)] flex flex-col py-4 z-40 shadow-2xl lg:hidden"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -117,13 +117,13 @@ export function Navigation({ currentView, onNavigate }: NavigationProps) {
                   }}
                   className={`flex items-center gap-4 px-8 py-4 transition-colors ${
                     isActive
-                      ? "bg-[#111] border-l-2 border-[#D4AF37] text-[#D4AF37]"
-                      : "text-white/60 hover:bg-[#111] hover:text-white"
+                      ? "bg-[var(--surface)] border-l-2 border-[var(--accent)] text-[var(--accent)]"
+                      : "text-white/60 hover:bg-[var(--surface)] hover:text-white"
                   }`}
                 >
                   <Icon
                     size={18}
-                    className={isActive ? "text-[#D4AF37]" : "opacity-70"}
+                    className={isActive ? "text-[var(--accent)]" : "opacity-70"}
                   />
                   <span className="text-xs tracking-[0.2em] uppercase">
                     {item.label}

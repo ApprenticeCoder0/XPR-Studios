@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useInView } from "motion/react";
-import { X } from "lucide-react";
+import { Download, Palette, X } from "lucide-react";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { CMS_DATA } from "./data";
 import { Navigation } from "./components/Navigation";
@@ -12,15 +12,25 @@ import { UserDashboard } from "./components/UserDashboard";
 import { CommunityPage } from "./components/CommunityPage";
 import { BlogPage } from "./components/BlogPage";
 import { WikiPage } from "./components/WikiPage";
+import { InteractiveBackground } from "./components/InteractiveBackground";
+import { ThemePickerModal } from "./components/ThemePickerModal";
 import { useAuth } from "./contexts/AuthContext";
 import { useAchievements } from "./contexts/AchievementContext";
 import { useToast } from "./contexts/ToastContext";
+import { useTheme } from "./contexts/ThemeContext";
 import { LiveMap } from "./components/LiveMap";
 import { AvatarModal } from "./components/AvatarModal";
 import { LegalModal, LegalDocType } from "./components/LegalModal";
 import { CAN_USE_TEST_TOOLS, APP_ENV } from "./config/env";
 import { mapFirebaseAuthError, filterTicketsForUser } from "./utils/security";
-import { UserRole, Ticket } from "./types";
+import {
+  buildTicketSummaryFilename,
+  buildTicketSummaryJson,
+  getTicketStatusBadgeStyle,
+  mapFirestoreTicketError,
+  splitHighlightSegments,
+} from "./utils/support";
+import { UserRole, Ticket, TicketSituation } from "./types";
 import {
   auth,
   createTicket,
@@ -175,12 +185,14 @@ function AnimatedStat({ text }: { text: string }) {
 export default function App() {
   const [view, setView] = useState("home");
   const { trackNavigation } = useAchievements();
+  const { effectiveTheme } = useTheme();
 
   useEffect(() => {
     trackNavigation(view);
   }, [view, trackNavigation]);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType>(null);
   const { user, logout } = useAuth();
 
@@ -189,13 +201,14 @@ export default function App() {
   }, [view]);
 
   return (
-    <div className="min-h-screen bg-[#0C0C0C] text-[#E5E5E5] font-sans flex flex-col">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] font-sans flex flex-col relative transition-colors duration-500">
+      <InteractiveBackground />
       {/* Unified Header */}
       <motion.header
         initial={{ y: -50, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-        className="h-20 px-4 sm:px-8 flex items-center justify-between gap-3 border-b border-[#1A1A1A] bg-[#0C0C0C]/80 backdrop-blur-xl sticky top-0 z-50"
+        className="h-20 px-4 sm:px-8 flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-xl sticky top-0 z-50 transition-colors duration-500"
       >
         <motion.div
           whileHover={{ scale: 1.02 }}
@@ -203,8 +216,8 @@ export default function App() {
           className="flex items-center gap-3 cursor-pointer group shrink-0"
           onClick={() => setView("home")}
         >
-          <div className="w-3 h-3 bg-[#D4AF37] rounded-full shrink-0 shadow-[0_0_10px_#D4AF37] group-hover:shadow-[0_0_15px_#D4AF37] transition-shadow duration-500"></div>
-          <h1 className="text-xs font-bold tracking-[0.2em] sm:tracking-[0.35em] uppercase text-[#D4AF37] group-hover:text-white transition-colors duration-500 whitespace-nowrap">
+          <div className="w-3 h-3 bg-[var(--accent)] rounded-full shrink-0 shadow-[0_0_10px_var(--accent)] group-hover:shadow-[0_0_15px_var(--accent)] transition-shadow duration-500"></div>
+          <h1 className="text-xs font-bold tracking-[0.2em] sm:tracking-[0.35em] uppercase text-[var(--accent)] group-hover:text-white transition-colors duration-500 whitespace-nowrap">
             XPR Studio
           </h1>
         </motion.div>
@@ -261,7 +274,7 @@ export default function App() {
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => setIsLoginOpen(true)}
-              className="text-[10px] uppercase tracking-[0.2em] px-5 py-2.5 border border-[#333] rounded-full hover:border-[#D4AF37]/50 hover:bg-[#D4AF37]/10 hover:text-[#D4AF37] transition-all duration-500 flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="text-[10px] uppercase tracking-[0.2em] px-5 py-2.5 border border-[var(--border-strong)] rounded-full hover:border-[var(--accent)]/60 hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] transition-all duration-500 flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               Sign In
             </motion.button>
@@ -270,7 +283,7 @@ export default function App() {
       </motion.header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full relative">
+      <main className="flex-1 w-full relative z-10">
         <AnimatePresence mode="wait">
           {(() => {
             switch (view) {
@@ -338,24 +351,32 @@ export default function App() {
         whileInView={{ opacity: 1 }}
         viewport={{ once: true }}
         transition={{ duration: 1 }}
-        className="min-h-24 py-6 border-t border-[#1A1A1A] px-6 sm:px-12 flex flex-col sm:flex-row items-center justify-between gap-4 text-[9px] uppercase tracking-[0.3em] text-white/50"
+        className="min-h-24 py-6 border-t border-[var(--border)] px-6 sm:px-12 flex flex-col sm:flex-row items-center justify-between gap-4 text-[9px] uppercase tracking-[0.3em] text-white/50 relative z-10"
       >
         <div className="flex items-center gap-3 hover:text-white transition-colors duration-300">
-          <div className="w-2 h-2 bg-[#D4AF37] rounded-full shadow-[0_0_5px_#D4AF37]"></div>
+          <div className="w-2 h-2 bg-[var(--accent)] rounded-full shadow-[0_0_5px_var(--accent)]"></div>
           <span>XPR Studio</span>
         </div>
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center justify-center gap-6">
+          <button
+            type="button"
+            onClick={() => setIsThemeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 hover:text-[var(--accent)] transition-colors uppercase text-white/70"
+          >
+            <Palette size={12} className="text-[var(--accent)]" />
+            Theme: {effectiveTheme.name}
+          </button>
           <button
             type="button"
             onClick={() => setLegalDoc("privacy")}
-            className="hover:text-[#D4AF37] transition-colors uppercase"
+            className="hover:text-[var(--accent)] transition-colors uppercase"
           >
             Privacy &amp; LGPD
           </button>
           <button
             type="button"
             onClick={() => setLegalDoc("terms")}
-            className="hover:text-[#D4AF37] transition-colors uppercase"
+            className="hover:text-[var(--accent)] transition-colors uppercase"
           >
             Terms of Service
           </button>
@@ -372,6 +393,10 @@ export default function App() {
       <AvatarModal
         isOpen={isAvatarModalOpen}
         onClose={() => setIsAvatarModalOpen(false)}
+      />
+      <ThemePickerModal
+        isOpen={isThemeModalOpen}
+        onClose={() => setIsThemeModalOpen(false)}
       />
       <LegalModal docType={legalDoc} onClose={() => setLegalDoc(null)} />
     </div>
@@ -591,13 +616,13 @@ function NewsletterForm() {
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         placeholder="Enter your email address"
-        className="flex-1 bg-[#111] border border-[#222] text-sm px-4 py-3 outline-none focus:border-[#D4AF37] transition-colors text-white"
+        className="flex-1 bg-[var(--surface)] border border-[var(--border)] text-sm px-4 py-3 outline-none focus:border-[var(--accent)] transition-colors text-white"
         required
       />
       <button
         type="submit"
         disabled={submitting}
-        className="text-[10px] uppercase tracking-[0.2em] px-8 py-3 bg-[#D4AF37] text-black font-bold hover:bg-white transition-colors disabled:opacity-50"
+        className="text-[10px] uppercase tracking-[0.2em] px-8 py-3 bg-[var(--accent)] text-black font-bold hover:bg-white transition-colors disabled:opacity-50"
       >
         {submitting ? "Saving..." : "Subscribe"}
       </button>
@@ -622,9 +647,9 @@ function LandingPage({ onNavigate }: { onNavigate: (view: string) => void; key?:
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          className="text-[10px] font-mono uppercase tracking-[0.4em] text-[#D4AF37] mb-8 flex items-center gap-4"
+          className="text-[10px] font-mono uppercase tracking-[0.4em] text-[var(--accent)] mb-8 flex items-center gap-4"
         >
-          <span className="w-8 h-[1px] bg-[#D4AF37]/50"></span>
+          <span className="w-8 h-[1px] bg-[var(--accent)]/50"></span>
           XPR Studio
         </motion.div>
         <motion.h1
@@ -642,7 +667,7 @@ function LandingPage({ onNavigate }: { onNavigate: (view: string) => void; key?:
           className="max-w-2xl text-base leading-relaxed opacity-70 font-light tracking-wide mb-12 relative z-10 space-y-4"
         >
           <p>{hero.subtitle}</p>
-          <p className="text-sm border-l-2 border-[#D4AF37]/50 pl-4 py-1">Step inside the Walls in a dedicated Roblox Attack on Titan roleplay experience built around regiment teamwork, ODM gear mastery, and community governance.</p>
+          <p className="text-sm border-l-2 border-[var(--accent)]/50 pl-4 py-1">Step inside the Walls in a dedicated Roblox Attack on Titan roleplay experience built around regiment teamwork, ODM gear mastery, and community governance.</p>
         </motion.div>
         <motion.div
           initial={{ y: 20, opacity: 0 }}
@@ -654,7 +679,7 @@ function LandingPage({ onNavigate }: { onNavigate: (view: string) => void; key?:
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => onNavigate("support")}
-            className="text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-black hover:shadow-[0_0_20px_rgba(212,175,55,0.3)] transition-all duration-500 rounded-full"
+            className="text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-black transition-all duration-500 rounded-full"
           >
             Open a Ticket
           </motion.button>
@@ -681,18 +706,18 @@ function LandingPage({ onNavigate }: { onNavigate: (view: string) => void; key?:
       </section>
 
       {/* Community Newsletter */}
-      <section className="border-t border-[#1A1A1A] py-20 px-12 sm:px-24">
+      <section className="border-t border-[var(--border)] py-20 px-12 sm:px-24">
         <div className="max-w-4xl mx-auto flex flex-col items-center text-center">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.8 }}
-            className="text-[10px] font-mono uppercase tracking-[0.4em] text-[#D4AF37] mb-6 flex items-center gap-4"
+            className="text-[10px] font-mono uppercase tracking-[0.4em] text-[var(--accent)] mb-6 flex items-center gap-4"
           >
-            <span className="w-8 h-[1px] bg-[#D4AF37]/50"></span>
+            <span className="w-8 h-[1px] bg-[var(--accent)]/50"></span>
             Stay Updated
-            <span className="w-8 h-[1px] bg-[#D4AF37]/50"></span>
+            <span className="w-8 h-[1px] bg-[var(--accent)]/50"></span>
           </motion.div>
           
           <motion.h2
@@ -728,45 +753,71 @@ function SupportPortal({
   key?: React.Key;
 }) {
   const [isTicketOpen, setIsTicketOpen] = useState(false);
+  const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [liveTickets, setLiveTickets] = useState<Ticket[]>([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user || user.isTestSession) {
       setLiveTickets([]);
       setTicketError(null);
+      setLoadingTickets(false);
       return;
     }
+
+    let settled = false;
+    setLoadingTickets(true);
+    setTicketError(null);
+
+    const fallbackTimer = window.setTimeout(() => {
+      if (!settled) {
+        setLoadingTickets(false);
+      }
+    }, 8000);
 
     const unsub = subscribeToMyTickets(
       user.id,
       (tickets) => {
+        settled = true;
+        window.clearTimeout(fallbackTimer);
         setLiveTickets(tickets);
         setTicketError(null);
+        setLoadingTickets(false);
       },
-      () => {
-        setTicketError("Unable to load tickets from Firestore. Please check permissions or network.");
+      (err) => {
+        settled = true;
+        window.clearTimeout(fallbackTimer);
+        setTicketError(mapFirestoreTicketError(err));
+        setLoadingTickets(false);
       }
     );
-    return () => unsub();
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
   }, [user]);
 
   const scopedTickets = filterTicketsForUser(liveTickets, user);
-  const displayedTickets = scopedTickets.map((t) => ({
-    id: t.id.length > 6 ? t.id.slice(-4).toUpperCase() : t.id,
-    title: t.title,
-    status: t.situation,
-    category: t.category,
-  }));
 
-  const filteredTickets = displayedTickets.filter(
-    (t) =>
-      t.title.toLowerCase().includes(searchQuery.toLowerCase()) &&
-      (statusFilter === "All" || t.status === statusFilter)
-  );
+  const filteredTickets = scopedTickets.filter((t) => {
+    const matchesSearch = t.title.toLowerCase().includes(searchQuery.trim().toLowerCase());
+    const matchesStatus = statusFilter === "All" || t.situation === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const openNewTicketModal = () => {
+    setSelectedTicket(null);
+    setIsTicketOpen(true);
+  };
+
+  const openTicketDetailsModal = (ticket: Ticket) => {
+    setSelectedTicket(ticket);
+    setIsTicketOpen(true);
+  };
 
   return (
     <>
@@ -782,9 +833,9 @@ function SupportPortal({
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.1 }}
-            className="text-[10px] font-mono text-[#D4AF37] uppercase tracking-[0.4em] mb-8 flex items-center gap-4"
+            className="text-[10px] font-mono text-[var(--accent)] uppercase tracking-[0.4em] mb-8 flex items-center gap-4"
           >
-            <span className="w-2 h-2 rounded-full bg-[#D4AF37] animate-pulse shadow-[0_0_8px_#D4AF37]"></span>
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse shadow-[0_0_8px_var(--accent)]"></span>
             Support is Online • Firebase Connected
           </motion.div>
           <motion.h2
@@ -816,8 +867,8 @@ function SupportPortal({
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                onClick={() => setIsTicketOpen(true)}
-                className="text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-black transition-all duration-500 rounded-full hover:shadow-[0_0_20px_rgba(212,175,55,0.3)]"
+                onClick={openNewTicketModal}
+                className="text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-black transition-all duration-500 rounded-full"
               >
                 Open New Ticket
               </motion.button>
@@ -826,7 +877,7 @@ function SupportPortal({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={onOpenLogin}
-                className="text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-black transition-all duration-500 rounded-full hover:shadow-[0_0_20px_rgba(212,175,55,0.3)]"
+                className="text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-black transition-all duration-500 rounded-full"
               >
                 Sign In to Open Ticket
               </motion.button>
@@ -834,7 +885,7 @@ function SupportPortal({
           </motion.div>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-20 border-t border-[#1A1A1A] pt-20">
+        <div className="grid md:grid-cols-2 gap-20 border-t border-[var(--border)] pt-20">
           <motion.div
             initial={{ opacity: 0, x: -30 }}
             animate={{ opacity: 1, x: 0 }}
@@ -855,18 +906,18 @@ function SupportPortal({
                   whileHover={{ x: 5 }}
                   key={c.id}
                   onClick={() =>
-                    user ? setIsTicketOpen(true) : onOpenLogin?.()
+                    user ? openNewTicketModal() : onOpenLogin?.()
                   }
-                  className="text-left border-t border-[#222] pt-5 hover:border-[#D4AF37] transition-all duration-500 group flex flex-col relative"
+                  className="text-left border-t border-[var(--border)] pt-5 hover:border-[var(--accent)] transition-all duration-500 group flex flex-col relative"
                 >
-                  <div className="absolute top-[-1px] left-0 w-0 h-[1px] bg-[#D4AF37] group-hover:w-full transition-all duration-700 ease-out"></div>
-                  <span className="text-[#D4AF37] text-xl font-serif italic opacity-40 mb-5 group-hover:opacity-100 group-hover:scale-110 transform origin-left transition-all duration-500">
+                  <div className="absolute top-[-1px] left-0 w-0 h-[1px] bg-[var(--accent)] group-hover:w-full transition-all duration-700 ease-out"></div>
+                  <span className="text-[var(--accent)] text-xl font-serif italic opacity-40 mb-5 group-hover:opacity-100 group-hover:scale-110 transform origin-left transition-all duration-500">
                     <ScrambleNumber text={`0${i + 1}`} />
                   </span>
                   <span className="text-xs font-medium tracking-wide mb-3 group-hover:text-white transition-colors duration-500">
                     {c.label}
                   </span>
-                  <span className="text-[9px] uppercase tracking-[0.2em] opacity-30 group-hover:opacity-100 group-hover:text-[#D4AF37] transition-all duration-500">
+                  <span className="text-[9px] uppercase tracking-[0.2em] opacity-30 group-hover:opacity-100 group-hover:text-[var(--accent)] transition-all duration-500">
                     Open Ticket ↗
                   </span>
                 </motion.button>
@@ -878,7 +929,7 @@ function SupportPortal({
             initial={{ opacity: 0, x: 30 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col border-l border-[#1A1A1A] md:pl-20"
+            className="flex flex-col border-l border-[var(--border)] md:pl-20"
           >
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
               <h3 className="text-xs uppercase tracking-widest font-bold opacity-70">
@@ -889,26 +940,30 @@ function SupportPortal({
                   <input
                     type="text"
                     placeholder="Search tickets..."
+                    aria-label="Search my tickets"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="bg-[#111] border border-[#222] px-3 py-1.5 text-xs text-white rounded outline-none focus:border-[#D4AF37] w-full sm:w-32"
+                    className="bg-[var(--surface)] border border-[var(--border)] px-3 py-1.5 text-xs text-white rounded outline-none focus:border-[var(--accent)] w-full sm:w-36"
                   />
                   <select
+                    aria-label="Filter tickets by status"
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
-                    className="bg-[#111] border border-[#222] px-2 py-1.5 text-xs text-white rounded outline-none focus:border-[#D4AF37]"
+                    className="bg-[var(--surface)] border border-[var(--border)] px-2 py-1.5 text-xs text-white rounded outline-none focus:border-[var(--accent)]"
                   >
-                    <option value="All">All</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Communication Phase">Communication</option>
-                    <option value="Resolved">Resolved</option>
+                    <option value="All">All Statuses</option>
+                    {Object.values(TicketSituation).map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}
             </div>
 
             {user ? (
-              <div className="flex flex-col gap-4 overflow-y-auto max-h-64 pr-2 custom-scrollbar">
+              <div className="flex flex-col gap-4 overflow-y-auto max-h-72 pr-2 custom-scrollbar">
                 {user.isTestSession && (
                   <p className="text-[10px] text-yellow-400/80 font-mono border border-yellow-500/20 bg-yellow-500/5 p-3 rounded">
                     Staging/Dev Preview Session: sign in with a real Firebase account to load and submit live Firestore tickets.
@@ -919,37 +974,83 @@ function SupportPortal({
                     {ticketError}
                   </p>
                 )}
-                {filteredTickets.length > 0 ? (
-                  filteredTickets.map((ticket) => (
-                    <div
-                      key={ticket.id}
-                      className="border border-[#222] p-4 bg-[#111] hover:border-[#333] transition-colors"
-                    >
-                      <div className="flex justify-between items-start mb-2">
-                        <p className="text-sm font-medium">
-                          {ticket.title} #{ticket.id}
-                        </p>
+                {loadingTickets ? (
+                  <div
+                    role="status"
+                    aria-label="Loading tickets from Firestore"
+                    className="flex flex-col gap-3"
+                  >
+                    {[0, 1, 2].map((skeletonIdx) => (
+                      <div
+                        key={skeletonIdx}
+                        className="border border-[var(--border)] p-4 bg-[var(--surface)] rounded animate-pulse space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="h-3.5 bg-white/10 rounded w-2/3" />
+                          <div className="h-5 bg-white/10 rounded-full w-20" />
+                        </div>
+                        <div className="h-2.5 bg-white/5 rounded w-1/3" />
                       </div>
-                      <p className="text-[10px] text-white/50">
-                        Status:{" "}
-                        <span
-                          className={
-                            ticket.status === "Resolved"
-                              ? "text-green-400"
-                              : ticket.status === "Pending"
-                              ? "text-yellow-400"
-                              : "text-blue-400"
-                          }
-                        >
-                          {ticket.status}
-                        </span>
-                      </p>
-                    </div>
-                  ))
+                    ))}
+                  </div>
+                ) : filteredTickets.length > 0 ? (
+                  filteredTickets.map((ticket) => {
+                    const shortId =
+                      ticket.id.length > 6
+                        ? ticket.id.slice(-4).toUpperCase()
+                        : ticket.id;
+                    const badge = getTicketStatusBadgeStyle(ticket.situation);
+                    const titleSegments = splitHighlightSegments(
+                      ticket.title,
+                      searchQuery
+                    );
+
+                    return (
+                      <button
+                        type="button"
+                        key={ticket.id}
+                        onClick={() => openTicketDetailsModal(ticket)}
+                        className="text-left border border-[var(--border)] p-4 bg-[var(--surface)] hover:border-[var(--accent)]/60 rounded transition-colors group"
+                      >
+                        <div className="flex justify-between items-start gap-3 mb-2">
+                          <p className="text-sm font-medium text-white/90 group-hover:text-white">
+                            {titleSegments.map((seg, segIdx) =>
+                              seg.match ? (
+                                <mark
+                                  key={segIdx}
+                                  className="bg-[var(--accent-soft)] text-[var(--accent)] rounded px-0.5 font-semibold"
+                                >
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <React.Fragment key={segIdx}>{seg.text}</React.Fragment>
+                              )
+                            )}{" "}
+                            <span className="text-xs font-mono text-white/40">
+                              #{shortId}
+                            </span>
+                          </p>
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-full border shrink-0 ${badge.badgeClass}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`}
+                            />
+                            {badge.label}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-white/45 font-mono">
+                          {ticket.category} • Click to inspect or download summary
+                        </p>
+                      </button>
+                    );
+                  })
                 ) : (
                   !ticketError && (
                     <p className="text-[10px] text-white/40 font-mono">
-                      No tickets submitted yet.
+                      {searchQuery.trim() || statusFilter !== "All"
+                        ? "No tickets match the current search or status filter."
+                        : "No tickets submitted yet."}
                     </p>
                   )
                 )}
@@ -957,9 +1058,9 @@ function SupportPortal({
             ) : (
               <div
                 onClick={onOpenLogin}
-                className="flex flex-col items-center justify-center h-48 text-center border border-[#222] bg-[#111] hover:bg-[#151515] hover:border-[#333] transition-colors duration-500 group cursor-pointer"
+                className="flex flex-col items-center justify-center h-48 text-center border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] transition-colors duration-500 group cursor-pointer"
               >
-                <span className="text-[10px] uppercase tracking-[0.2em] opacity-40 mb-3 group-hover:opacity-60 transition-opacity duration-500 group-hover:text-[#D4AF37]">
+                <span className="text-[10px] uppercase tracking-[0.2em] opacity-40 mb-3 group-hover:opacity-60 transition-opacity duration-500 group-hover:text-[var(--accent)]">
                   Please sign in
                 </span>
                 <span className="text-[10px] opacity-30 leading-relaxed group-hover:opacity-50 transition-opacity duration-500">
@@ -972,19 +1073,35 @@ function SupportPortal({
       </motion.div>
 
       <AnimatePresence>
-        {isTicketOpen && <TicketModal onClose={() => setIsTicketOpen(false)} />}
+        {isTicketOpen && (
+          <TicketModal
+            ticket={selectedTicket}
+            onClose={() => {
+              setIsTicketOpen(false);
+              setSelectedTicket(null);
+            }}
+          />
+        )}
       </AnimatePresence>
     </>
   );
 }
 
-function TicketModal({ onClose }: { onClose: () => void }) {
+function TicketModal({
+  ticket,
+  onClose,
+}: {
+  ticket?: Ticket | null;
+  onClose: () => void;
+}) {
   const { addToast } = useToast();
   const { user } = useAuth();
-  const [category, setCategory] = useState("Report a user");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState(ticket?.category || "Report a user");
+  const [title, setTitle] = useState(ticket?.title || "");
+  const [description, setDescription] = useState(ticket?.description || "");
   const [submitting, setSubmitting] = useState(false);
+
+  const isReadOnly = Boolean(ticket);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -994,8 +1111,40 @@ function TicketModal({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
+  const handleDownloadSummary = () => {
+    const json = buildTicketSummaryJson({
+      id: ticket?.id,
+      category: ticket?.category || category,
+      title: ticket?.title || title,
+      description: ticket?.description || description,
+      status: ticket?.situation || "Draft",
+      grade: ticket?.grade,
+      time: ticket?.time,
+      staffResponse: ticket?.staffResponse,
+      authorId: ticket?.authorId || user?.id,
+      authorName: user?.name,
+      createdAt: ticket?.createdAt,
+      updatedAt: ticket?.updatedAt,
+    });
+    const filename = buildTicketSummaryFilename(
+      ticket?.title || title,
+      ticket?.id
+    );
+    const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+    addToast(`Downloaded ${filename}`, "success");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     if (!user) {
       addToast("Please sign in first.", "error");
       return;
@@ -1024,6 +1173,10 @@ function TicketModal({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const statusBadge = ticket
+    ? getTicketStatusBadgeStyle(ticket.situation)
+    : null;
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -1032,74 +1185,139 @@ function TicketModal({ onClose }: { onClose: () => void }) {
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
     >
       <motion.div
+        role="dialog"
+        aria-modal="true"
         initial={{ scale: 0.95, y: 20 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.95, y: 20 }}
-        className="w-full max-w-lg bg-[#0C0C0C] border border-[#222] p-8 sm:p-12 relative overflow-hidden"
+        className="w-full max-w-lg bg-[var(--surface)] border border-[var(--border-strong)] p-8 sm:p-10 relative overflow-hidden rounded-lg shadow-2xl"
       >
-        <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-50"></div>
+        <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[var(--accent)] to-transparent opacity-60"></div>
 
         <button
+          type="button"
+          aria-label="Close ticket modal"
           onClick={onClose}
           className="absolute top-6 right-6 text-white/40 hover:text-white transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="text-[10px] font-mono text-[#D4AF37] uppercase tracking-[0.4em] mb-8">
-          New Ticket (Firebase Firestore)
+        <div className="flex items-center justify-between gap-3 mb-6 pr-8">
+          <div className="text-[10px] font-mono text-[var(--accent)] uppercase tracking-[0.35em]">
+            {isReadOnly ? `Ticket #${ticket!.id.slice(-6).toUpperCase()}` : "New Ticket (Firebase Firestore)"}
+          </div>
+          {statusBadge && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${statusBadge.badgeClass}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dotClass}`} />
+              {statusBadge.label}
+            </span>
+          )}
         </div>
 
-        <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
-          <div className="flex flex-col gap-2">
-            <label className="text-[9px] uppercase tracking-[0.2em] opacity-50">
-              Category
-            </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="bg-[#111] border border-[#222] text-sm p-3 outline-none focus:border-[#D4AF37] transition-colors appearance-none text-white/80"
-            >
-              <option>Report a user</option>
-              <option>Appeal your ban</option>
-              <option>Permadeath</option>
-              <option>General support</option>
-            </select>
+        {isReadOnly && ticket ? (
+          <div className="flex flex-col gap-5">
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-white/45 font-mono mb-1">
+                {ticket.category} • Priority: {ticket.grade}
+              </p>
+              <h3 className="text-xl font-serif italic text-white">{ticket.title}</h3>
+            </div>
+            <div className="bg-black/40 border border-[var(--border)] rounded p-4 text-sm text-white/85 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto custom-scrollbar">
+              {ticket.description}
+            </div>
+            {ticket.staffResponse && (
+              <div className="bg-[var(--accent-soft)] border border-[var(--accent)]/30 rounded p-4">
+                <p className="text-[10px] font-mono uppercase tracking-widest text-[var(--accent)] mb-1.5">
+                  Staff Response
+                </p>
+                <p className="text-sm text-white/90 whitespace-pre-wrap">
+                  {ticket.staffResponse}
+                </p>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+              <button
+                type="button"
+                onClick={handleDownloadSummary}
+                className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] px-5 py-3 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-black font-bold transition-colors rounded"
+              >
+                <Download size={14} />
+                Download Summary
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="text-[10px] uppercase tracking-[0.2em] px-5 py-3 border border-[var(--border-strong)] text-white/70 hover:text-white rounded transition-colors"
+              >
+                Close
+              </button>
+            </div>
           </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-[9px] uppercase tracking-[0.2em] opacity-50">
-              Subject
-            </label>
-            <input
-              required
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Brief description of the issue"
-              className="bg-[#111] border border-[#222] text-sm p-3 outline-none focus:border-[#D4AF37] transition-colors text-white"
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-[9px] uppercase tracking-[0.2em] opacity-50">
-              Details
-            </label>
-            <textarea
-              required
-              rows={4}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Provide as much context as possible..."
-              className="bg-[#111] border border-[#222] text-sm p-3 outline-none focus:border-[#D4AF37] transition-colors text-white resize-none"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="text-[10px] uppercase tracking-[0.2em] px-8 py-4 bg-[#D4AF37] text-black font-bold hover:bg-white transition-colors mt-4 disabled:opacity-50"
-          >
-            {submitting ? "Submitting to Firestore..." : "Submit Ticket"}
-          </button>
-        </form>
+        ) : (
+          <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
+            <div className="flex flex-col gap-2">
+              <label className="text-[9px] uppercase tracking-[0.2em] opacity-50">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="bg-black/50 border border-[var(--border)] text-sm p-3 outline-none focus:border-[var(--accent)] transition-colors appearance-none text-white/80 rounded"
+              >
+                <option>Report a user</option>
+                <option>Appeal your ban</option>
+                <option>Permadeath</option>
+                <option>General support</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <label className="text-[9px] uppercase tracking-[0.2em] opacity-50">
+                Subject
+              </label>
+              <input
+                required
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Brief description of the issue"
+                className="bg-black/50 border border-[var(--border)] text-sm p-3 outline-none focus:border-[var(--accent)] transition-colors text-white rounded"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <label className="text-[9px] uppercase tracking-[0.2em] opacity-50">
+                Details
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Provide as much context as possible..."
+                className="bg-black/50 border border-[var(--border)] text-sm p-3 outline-none focus:border-[var(--accent)] transition-colors text-white resize-none rounded"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleDownloadSummary}
+                className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] px-4 py-3.5 border border-[var(--border-strong)] text-white/80 hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors rounded"
+              >
+                <Download size={14} />
+                Download Summary
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 text-[10px] uppercase tracking-[0.2em] px-8 py-3.5 bg-[var(--accent)] text-black font-bold hover:bg-white transition-colors disabled:opacity-50 rounded"
+              >
+                {submitting ? "Submitting to Firestore..." : "Submit Ticket"}
+              </button>
+            </div>
+          </form>
+        )}
       </motion.div>
     </motion.div>
   );

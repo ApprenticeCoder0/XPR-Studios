@@ -12,28 +12,28 @@ interface AvatarModalProps {
 
 const PRESET_AVATARS = [
   {
-    name: "Scout Reg.",
-    url: "https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=200&auto=format&fit=crop&q=80",
+    name: "Alpine Ridge",
+    url: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=200&auto=format&fit=crop&q=80",
   },
   {
-    name: "Tactical Cadet",
-    url: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+    name: "Misty Forest",
+    url: "https://images.unsplash.com/photo-1448375240586-882707db888b?w=200&auto=format&fit=crop&q=80",
   },
   {
-    name: "Garrison Officer",
-    url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80",
+    name: "Mountain Valley",
+    url: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=200&auto=format&fit=crop&q=80",
   },
   {
-    name: "Cyberpunk Blade",
-    url: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=200&auto=format&fit=crop&q=80",
+    name: "Hardware Core",
+    url: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=200&auto=format&fit=crop&q=80",
   },
   {
-    name: "Wall Sentinel",
-    url: "https://images.unsplash.com/photo-1563089145-599997674d42?w=200&auto=format&fit=crop&q=80",
+    name: "Network Grid",
+    url: "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=200&auto=format&fit=crop&q=80",
   },
   {
-    name: "Commander",
-    url: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80",
+    name: "Orbital Horizon",
+    url: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=200&auto=format&fit=crop&q=80",
   },
 ];
 

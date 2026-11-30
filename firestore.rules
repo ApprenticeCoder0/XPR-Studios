@@ -171,13 +171,16 @@ service cloud.firestore {
 
     function isValidSiteConfig(data) {
       return data.keys().hasAll(['maintenanceMode', 'updatedBy', 'updatedAt']) &&
-        data.keys().hasOnly(['maintenanceMode', 'maxPlayers', 'globalMultiplier', 'serverLocked', 'whitelistEnforced', 'globalChatMute', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['maintenanceMode', 'maxPlayers', 'globalMultiplier', 'serverLocked', 'whitelistEnforced', 'globalChatMute', 'siteTheme', 'siteAccentColor', 'siteBackdrop', 'updatedBy', 'updatedAt']) &&
         data.maintenanceMode is bool &&
         (!('maxPlayers' in data) || (data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 100000)) &&
         (!('globalMultiplier' in data) || (data.globalMultiplier is number && data.globalMultiplier >= 0.1 && data.globalMultiplier <= 20)) &&
         (!('serverLocked' in data) || data.serverLocked is bool) &&
         (!('whitelistEnforced' in data) || data.whitelistEnforced is bool) &&
         (!('globalChatMute' in data) || data.globalChatMute is bool) &&
+        (!('siteTheme' in data) || (data.siteTheme is string && data.siteTheme.size() <= 24 && data.siteTheme in ['obsidian', 'midnight', 'forest', 'crimson', 'amethyst', 'bronze'])) &&
+        (!('siteAccentColor' in data) || data.siteAccentColor == null || (data.siteAccentColor is string && data.siteAccentColor.size() == 7 && data.siteAccentColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        (!('siteBackdrop' in data) || (data.siteBackdrop is string && data.siteBackdrop.size() <= 16 && data.siteBackdrop in ['grid', 'ambient', 'solid'])) &&
         data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
         data.updatedAt is timestamp;
     }
@@ -330,7 +333,7 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /bans/{banId} {
       allow get: if isValidId(banId);
-      allow list: if resource.data.status in ['Active', 'Permanent', 'Appealed', 'Lifted'];
+      allow list: if true;
       allow create: if isValidId(banId) &&
         isStaff() &&
         isValidBanRecord(incoming()) &&
@@ -404,6 +407,9 @@ service cloud.firestore {
           'serverLocked',
           'whitelistEnforced',
           'globalChatMute',
+          'siteTheme',
+          'siteAccentColor',
+          'siteBackdrop',
           'updatedBy',
           'updatedAt'
         ]);

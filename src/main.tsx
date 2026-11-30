@@ -6,6 +6,7 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { ServerProvider } from "./contexts/ServerContext";
 import { ToastProvider } from "./contexts/ToastContext";
 import { AchievementProvider } from "./contexts/AchievementContext";
+import { ThemeProvider } from "./contexts/ThemeContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
@@ -15,7 +16,9 @@ createRoot(document.getElementById("root")!).render(
         <AchievementProvider>
           <AuthProvider>
             <ServerProvider>
-              <App />
+              <ThemeProvider>
+                <App />
+              </ThemeProvider>
             </ServerProvider>
           </AuthProvider>
         </AchievementProvider>

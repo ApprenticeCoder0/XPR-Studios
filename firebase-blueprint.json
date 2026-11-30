@@ -142,6 +142,13 @@
         "serverLocked": { "type": "boolean" },
         "whitelistEnforced": { "type": "boolean" },
         "globalChatMute": { "type": "boolean" },
+        "siteTheme": {
+          "type": "string",
+          "enum": ["obsidian", "midnight", "forest", "crimson", "amethyst", "bronze"],
+          "maxLength": 24
+        },
+        "siteAccentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "siteBackdrop": { "type": "string", "enum": ["grid", "ambient", "solid"], "maxLength": 16 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

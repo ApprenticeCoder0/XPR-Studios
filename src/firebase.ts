@@ -36,6 +36,7 @@ import {
 } from "./types";
 import { getPublicFirebaseConfig } from "./config/env";
 import { sanitizeProfileUpdates, validateEmail, validateTicketInput } from "./utils/security";
+import { isValidBackdropStyle, isValidThemeId, sanitizeHexColor } from "./utils/theme";
 
 export const firebaseConfig = getPublicFirebaseConfig();
 
@@ -185,11 +186,12 @@ export const subscribeToMyTickets = (
 ) => {
   const path = "tickets";
   try {
+    // Query on single-field authorId index to avoid requiring a composite index
+    // in newly provisioned Firestore databases, then sort newest-first on client.
     const q = query(
       collection(db, path),
       where("authorId", "==", authorId),
-      orderBy("createdAt", "desc"),
-      limit(50)
+      limit(100)
     );
     return onSnapshot(
       q,
@@ -211,6 +213,7 @@ export const subscribeToMyTickets = (
             assignedStaffId: data.assignedStaffId ? String(data.assignedStaffId) : undefined,
           } as Ticket;
         });
+        tickets.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         callback(tickets);
       },
       (error) => {
@@ -551,21 +554,51 @@ export const submitBanAppeal = async (input: {
   }
 };
 
+function parseSiteConfigDoc(data: Record<string, unknown>): SiteConfig {
+  return {
+    maintenanceMode: Boolean(data.maintenanceMode),
+    maxPlayers: Number(data.maxPlayers || 1000),
+    globalMultiplier: Number(data.globalMultiplier || 1.0),
+    serverLocked: Boolean(data.serverLocked),
+    whitelistEnforced: Boolean(data.whitelistEnforced),
+    globalChatMute: Boolean(data.globalChatMute),
+    siteTheme: isValidThemeId(data.siteTheme) ? data.siteTheme : "obsidian",
+    siteAccentColor: sanitizeHexColor(data.siteAccentColor),
+    siteBackdrop: isValidBackdropStyle(data.siteBackdrop) ? data.siteBackdrop : "grid",
+  };
+}
+
 export const fetchSiteConfig = async (): Promise<SiteConfig | null> => {
   try {
     const snap = await getDoc(doc(db, "site_config", "public_settings"));
     if (!snap.exists()) return null;
-    const data = snap.data();
-    return {
-      maintenanceMode: Boolean(data.maintenanceMode),
-      maxPlayers: Number(data.maxPlayers || 1000),
-      globalMultiplier: Number(data.globalMultiplier || 1.0),
-      serverLocked: Boolean(data.serverLocked),
-      whitelistEnforced: Boolean(data.whitelistEnforced),
-      globalChatMute: Boolean(data.globalChatMute),
-    };
+    return parseSiteConfigDoc(snap.data());
   } catch {
     return null;
+  }
+};
+
+export const subscribeToSiteConfig = (
+  callback: (config: SiteConfig | null) => void,
+  onError?: (err: Error) => void
+) => {
+  try {
+    return onSnapshot(
+      doc(db, "site_config", "public_settings"),
+      (snap) => {
+        if (!snap.exists()) {
+          callback(null);
+          return;
+        }
+        callback(parseSiteConfigDoc(snap.data()));
+      },
+      (error) => {
+        onError?.(error instanceof Error ? error : new Error(String(error)));
+      }
+    );
+  } catch (error) {
+    onError?.(error instanceof Error ? error : new Error(String(error)));
+    return () => {};
   }
 };
 
@@ -575,6 +608,10 @@ export const saveSiteConfig = async (config: SiteConfig): Promise<void> => {
   }
   const path = "site_config/public_settings";
   try {
+    const validTheme = isValidThemeId(config.siteTheme) ? config.siteTheme : "obsidian";
+    const validAccent = sanitizeHexColor(config.siteAccentColor) ?? null;
+    const validBackdrop = isValidBackdropStyle(config.siteBackdrop) ? config.siteBackdrop : "grid";
+
     await setDoc(
       doc(db, "site_config", "public_settings"),
       {
@@ -584,6 +621,9 @@ export const saveSiteConfig = async (config: SiteConfig): Promise<void> => {
         serverLocked: Boolean(config.serverLocked),
         whitelistEnforced: Boolean(config.whitelistEnforced),
         globalChatMute: Boolean(config.globalChatMute),
+        siteTheme: validTheme,
+        siteAccentColor: validAccent,
+        siteBackdrop: validBackdrop,
         updatedBy: auth.currentUser.uid,
         updatedAt: serverTimestamp(),
       },

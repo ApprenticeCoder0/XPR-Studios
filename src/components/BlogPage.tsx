@@ -29,7 +29,7 @@ const BLOG_POSTS: BlogPost[] = [
     author: "XPR_Dev",
     date: "July 01, 2026",
     category: "Game Update",
-    image: STUDIO_MEDIA.shiganshinaOutpost,
+    image: STUDIO_MEDIA.alpinePerimeter,
     featured: true,
   },
   {
@@ -44,7 +44,7 @@ const BLOG_POSTS: BlogPost[] = [
     author: "CommunityTeam",
     date: "June 28, 2026",
     category: "Community",
-    image: STUDIO_MEDIA.heroWallCitadel,
+    image: STUDIO_MEDIA.mistyForest,
     featured: false,
   },
   {
@@ -59,7 +59,7 @@ const BLOG_POSTS: BlogPost[] = [
     author: "TechLead",
     date: "June 15, 2026",
     category: "Dev Dispatch",
-    image: STUDIO_MEDIA.expeditionForest,
+    image: STUDIO_MEDIA.networkTech,
     featured: false,
   },
 ];
